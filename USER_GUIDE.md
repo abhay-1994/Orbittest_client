@@ -1,0 +1,418 @@
+# Orbittest_Client — User Guide
+
+A friendly, step-by-step guide to using Orbittest_Client. No prior experience with API tools needed. If you can fill in a web form, you can use this.
+
+---
+
+## 1. What Orbittest_Client is (in plain words)
+
+An **API** is how one program talks to another over the internet. When an app loads your profile, it quietly asks a server: *"give me user 42's details."* That request and the server's reply are what Orbittest_Client lets you send and inspect by hand.
+
+Orbittest_Client is a desktop app for **sending those requests and reading the replies** — useful when you're building or testing software and want to check that a server behaves the way you expect. Think of it as a control panel for talking to servers.
+
+Everything stays **on your computer**. There's no account, no login, no cloud. Your work is saved to a single file in your Documents folder.
+
+A few words you'll see a lot:
+
+| Word | Means |
+| --- | --- |
+| **Request** | A message you send to a server (e.g. "get user 42"). |
+| **Response** | The server's reply (the data + a status code). |
+| **Method** | The *kind* of action: GET (read), POST (create), PUT/PATCH (update), DELETE (remove). |
+| **URL** | The address you're sending to, like `https://api.example.com/users/42`. |
+| **Header** | Extra info attached to a request (e.g. what format you want back). |
+| **Body** | The data you send *with* a request, usually when creating or updating something. |
+| **Status code** | A number in the reply: `200` = OK, `404` = not found, `500` = server error. |
+| **JSON** | The most common text format for API data — `{ "name": "Jane" }`. |
+
+---
+
+## 2. Starting the app
+
+- **If you have the installed app:** open **Orbittest_Client** from your Start menu like any other program.
+- **If you're running from source:** open a terminal in the project folder and run `npm run dev`. The window opens automatically.
+
+The first time it launches, Orbittest_Client creates a sample workspace with a few example requests so you have something to click around in.
+
+---
+
+## 3. A tour of the screen
+
+The window has five main areas. Here's what each one is for:
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│  [logo] Orbittest_Client   [Workspace ▾]        [ Search  Ctrl K ]           │  ← Title bar
+├───┬──────────────┬─────────────────────────────────────┬─────────────┤
+│ A │  Collections │   Request tabs                       │  Insights   │
+│ c │   (sidebar)  │   ────────────────────────────       │  (right     │
+│ t │              │   [GET ▾] [ URL.............] [Send]  │   panel)    │
+│ i │   ▸ folders  │   Params Headers Auth Body ...        │             │
+│ v │   ▸ requests │   ───────────────────────────         │  Orbit      │
+│ i │              │   Response  Headers  Cookies ...      │  Score      │
+│ t │              │   ───────────────────────────         │  Drift      │
+│ y │  [Ghost ⚪]   │   Code panel + Tools                  │  Recorder   │
+├───┴──────────────┴─────────────────────────────────────┴─────────────┤
+│  ● Online                          Timeout 60s   Ctrl+Enter  Ctrl+S   │  ← Status bar
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+1. **Activity bar** (far left, thin column of icons) — jumps between features: Collections, Environments, History, Flight Recorder, Ghost Server, Drift Radar, Secret Guard, Insights, Import/Export, Settings.
+2. **Sidebar** — your saved requests, grouped into collections and folders. The **Ghost Mock Server** card sits at the bottom.
+3. **Center** — where you build a request (top) and read the response (bottom). Tabs let you have several requests open at once.
+4. **Insights panel** (right) — automatic health checks on your responses: Orbit Score, Drift Radar, Secret Guard, and the Flight Recorder.
+5. **Status bar** (bottom) — online/offline indicator and shortcut reminders.
+
+> **Tip:** Every divider between these areas can be dragged to resize. See [section 14](#14-resizing-the-layout).
+
+---
+
+## 4. Your first request (start here)
+
+Let's read a real piece of data from a free public API.
+
+1. In the sidebar, click the example request named **Health Check** (or click the **+** on a collection to make a new one).
+2. In the center, you'll see a method dropdown set to **GET** and a URL box. Make sure the URL reads:
+   ```
+   https://jsonplaceholder.typicode.com/users/1
+   ```
+3. Click the green **Send** button (or press **Ctrl+Enter**).
+4. In a moment the **Response** area at the bottom fills in. You'll see:
+   - A green **`200 OK`** badge — the request succeeded.
+   - How long it took and how big the reply was.
+   - The data itself, neatly formatted with colors and line numbers.
+
+🎉 That's a complete request. Everything else in this guide builds on these same steps.
+
+---
+
+## 5. Building requests in detail
+
+The center top is the **request builder**. Set the method, type the URL, then use the row of tabs to fill in the details.
+
+### The method and URL
+- **Method dropdown** — pick GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS. The color tells you the kind at a glance (green = GET, yellow = POST, and so on).
+- **URL box** — paste or type the full address. You can use variables here like `{{baseUrl}}/users` (see [Environments](#8-environments-and-variables)).
+
+### The tabs under the URL
+
+**Params** — query parameters. These are the `?page=1&limit=20` bits at the end of a URL. Instead of typing them into the URL by hand, add them as rows here:
+- Each row has a checkbox (turn it off to disable without deleting), a **Key**, a **Value**, and an optional **Description**.
+- Start typing in the empty bottom row and a new blank row appears automatically.
+
+**Headers** — extra instructions for the server, same row layout as Params. A common one is `Accept: application/json` (meaning "please reply in JSON").
+
+**Auth** — how you prove who you are. Pick a type from the dropdown:
+- **No Auth** — nothing attached.
+- **Bearer Token** — paste a token; Orbittest_Client sends it as `Authorization: Bearer <token>`.
+- **Basic Auth** — a username and password.
+- **API Key** — a key/value pair you can put in either a header or the query string.
+
+**Body** — the data you send along (used for POST/PUT/PATCH, not GET). Choose a type:
+- **None** — no body.
+- **JSON** — type JSON like `{ "name": "Jane" }`. The **wand icon** auto-formats it neatly, and Orbittest_Client warns you in red if the JSON is invalid.
+- **Text** — any raw text.
+- **Form URL-encoded** — key/value pairs sent as a form.
+
+**Pre-Run** and **Post-Run** — small scripts that run before and after the request. Covered in [section 9](#9-pre-run-and-post-run-scripts).
+
+**Settings** — per-request options: rename the request, put it in a **Folder**, set a **Timeout**, toggle **Follow redirects**, toggle **Skip TLS verification (insecure)**, and add **Notes**.
+
+> **Skip TLS verification** ignores HTTPS certificate errors *for that one request* — useful when a server has a misconfigured or self-signed certificate (see the TLS row in [Troubleshooting](#18-troubleshooting)). It removes protection against impersonation, so only use it for testing, never for real/sensitive endpoints.
+
+> **Save your work:** press **Ctrl+S** or the **save icon**. A small dot on the request's tab means there are unsaved changes.
+
+---
+
+## 6. Reading the response
+
+After you hit Send, the bottom half shows the reply. The tabs across it:
+
+- **Response** — the body of the reply. Three view modes:
+  - **Pretty** — formatted and color-coded (best for JSON).
+  - **Raw** — exactly what the server sent, untouched.
+  - **Preview** — renders HTML replies as a web page.
+  - Use the copy and download icons to grab the body.
+- **Headers** — the metadata the server sent back.
+- **Cookies** — any cookies the server set.
+- **Timeline** — how the time was split between waiting and downloading.
+- **Tests** — pass/fail results from your Post-Run script (see [section 9](#9-pre-run-and-post-run-scripts)).
+- **Drift Radar** — whether the response's shape changed since last time (see [section 11](#11-the-insights-panel-automatic-checks)).
+
+On the right of the Response view is the **Schema panel**, which shows the inferred *shape* of the data (which fields exist and their types) plus quick **Actions** like "Copy as cURL."
+
+The **status badge** color tells you the outcome instantly: green (2xx success), blue (3xx redirect), amber (4xx — you did something wrong, like a bad URL), red (5xx — the server errored, or a network problem).
+
+---
+
+## 7. Collections and folders (staying organized)
+
+The sidebar holds your saved requests:
+
+- A **Collection** is a top-level group (e.g. "Orbit CRM API"). Click **+** at the top of the sidebar to make one.
+- Inside a collection, requests can be grouped into **Folders** (e.g. "Authentication", "Users"). Set a request's folder in its **Settings** tab.
+- **Add a request:** hover a collection and click its **+**, or press the **+** on the tab bar.
+- **Rename a collection:** double-click its name.
+- **Duplicate / delete a request:** hover it and use the copy / trash icons.
+- **Search:** type in the sidebar's search box to filter by name, URL, or folder.
+
+**Open multiple requests at once** — each one opens in its own tab across the top. Middle-click a tab (or use its ✕) to close it; **Ctrl+W** closes the active tab.
+
+**Jump anywhere fast** — press **Ctrl+K** to open the command palette, type a few letters of any request's name, URL, or folder, and press Enter to open it.
+
+---
+
+## 8. Variables and environments
+
+Variables let you avoid repeating yourself and switch between, say, your local server and the live one without editing every request. A **variable** is written `{{name}}` and can be used in the URL, headers, params, body, and auth fields. For example, set `baseUrl` once, then every request can use `{{baseUrl}}/users`.
+
+### The four scopes
+
+Orbittest_Client has four variable scopes, from broadest to narrowest:
+
+| Scope | Available in | Use it for |
+| --- | --- | --- |
+| **Global** | every request, everywhere | values shared across all projects (e.g. `apiVersion`) |
+| **Collection** | every request in one collection | values for one API (e.g. a default `resource`) |
+| **Environment** | whichever environment is active | values that change per environment — Dev vs QA vs Production (e.g. `baseUrl`, `password`) |
+| **Local** | a single send / script run | throwaway values staged by a script |
+
+**Precedence** when the same name exists in more than one scope (narrowest wins):
+
+```
+Local  >  Environment  >  Collection  >  Global
+```
+
+So a `baseUrl` defined in your active environment overrides a `baseUrl` in the collection, which overrides one in globals. This is what lets you keep one `baseUrl` name everywhere and just switch environments.
+
+### Managing variables
+
+Open the **Variables** manager — click the **Environments** icon in the activity bar, the **gear** next to the environment dropdown (top-right), or **Environment Variables** in the Tools grid. It has three tabs:
+
+- **Globals** — global variables (key/value rows).
+- **Environments** — create as many environments as you like (e.g. **Dev**, **QA**, **Production**) with **New environment**, give each its own variables, and tick **Use as active environment**. Delete with the trash icon.
+- **Collections** — pick a collection and edit its collection-scoped variables.
+
+### Switching environments
+
+Pick the active environment from the **dropdown at the top of the Insights panel** (top-right), or tick "Use as active environment" in the modal. When you send a request, Orbittest_Client merges all scopes by precedence and swaps every `{{name}}` for its resolved value.
+
+**Local variables** come from scripts: `ot.setVar("key", value)` in a Pre-Run script stages a value for that one send (see [section 9](#9-pre-run-and-post-run-scripts)). Scripts can also write to the other scopes with `ot.setEnvVar`, `ot.setCollectionVar`, and `ot.setGlobalVar`.
+
+---
+
+## 9. Pre-Run and Post-Run scripts
+
+These are small pieces of **JavaScript** that run automatically around your request. You don't have to write them from scratch — each section has a **snippets rail on the left**; click a snippet to drop ready-made code into the editor, then tweak it.
+
+### Pre-Run — runs *before* the request is sent
+Use it to prepare values. Available helpers:
+- `ot.setVar("key", "value")` — set a variable used in this send (referenced as `{{key}}`).
+- `ot.env.get("key")` — read an environment variable.
+- `ot.uuid()` — a unique id. `ot.timestamp()` — the current time in milliseconds.
+
+**Example** (also available as a snippet):
+```js
+ot.setVar("requestId", ot.uuid());
+```
+
+Ten ready-made Pre-Run snippets are included: set a variable, generate a request id, timestamps, random numbers/emails, build auth headers, future dates, and more.
+
+### Post-Run — runs *after* the response arrives
+Use it to **validate** the response. Results show up in the **Tests** tab as green (pass) or red (fail). Helpers:
+- `ot.test("name", () => { ... })` — one check.
+- `ot.expect(value)` with matchers: `.toBe()`, `.toEqual()`, `.toContain()`, `.toBeLessThan()`, `.toBeGreaterThan()`, `.toBeDefined()`, `.toBeTruthy()`, `.toMatch()`.
+- `ot.response` — the reply: `{ status, ok, headers, json, text, durationMs, sizeBytes }`.
+- `ot.setVar("key", value)` — save a value back to the active environment (great for capturing a login token and reusing it later).
+
+**Example** (a snippet):
+```js
+ot.test("status is 200", () => {
+  ot.expect(ot.response.status).toBe(200);
+});
+
+ot.test("responds within 500ms", () => {
+  ot.expect(ot.response.durationMs).toBeLessThan(500);
+});
+```
+
+Ten ready-made Post-Run validation snippets are included: status checks, response-time budgets, JSON content-type, field existence and types, non-empty arrays, and saving a token to a variable.
+
+> **Real-world combo:** in a *Login* request's Post-Run, capture the token —
+> ```js
+> ot.test("got token", () => {
+>   ot.expect(ot.response.json.token).toBeDefined();
+>   ot.setEnvVar("token", ot.response.json.token); // persists to the active environment
+> });
+> ```
+> Then in other requests set **Auth → Bearer Token** to `{{token}}`. The token flows automatically.
+
+**Writing to a specific scope from a script** (see [section 8](#8-environments-and-variables) for what each scope means):
+
+| Call | Saves to | Lives… |
+| --- | --- | --- |
+| `ot.setVar(k, v)` | **Local** | this send only (pre-run) — gone afterward |
+| `ot.setEnvVar(k, v)` | **Environment** | the active environment, persisted |
+| `ot.setCollectionVar(k, v)` | **Collection** | the current collection, persisted |
+| `ot.setGlobalVar(k, v)` | **Global** | everywhere, persisted |
+
+`ot.env.get(k)` (or `ot.get(k)`) reads the merged value, honoring precedence.
+
+---
+
+## 10. Code generation (use your request elsewhere)
+
+The **Code** panel near the bottom turns your current request into copy-paste code in:
+- **cURL** (command line),
+- **JavaScript (fetch)**,
+- **Axios**,
+- **Python (requests)**.
+
+Pick a tab, click the copy icon, and paste it into your own project. It always matches what you'd actually send, including your active environment's variable values.
+
+---
+
+## 11. The Insights panel (automatic checks)
+
+The right-hand panel analyzes your responses for you. Nothing to configure — it just works as you send requests.
+
+- **Orbit Score** — a single 0–100 health grade for your workspace, blending **Reliability** (how often requests succeed, 50%), **Schema Stability** (how often the response shape stays the same, 30%), and **Speed** (average response time, 20%). Click "See scoring details" for the breakdown.
+- **Contract Drift Radar** — compares this response's *shape* to the previous run of the same request and flags fields that were **Added**, **Removed**, or **Modified**. Catches a server quietly changing its data format.
+- **Secret Guard** — scans each response, its headers, and the URL for leaked secrets (bearer tokens, JWTs, AWS keys, private keys, password-like values) and warns you. Stored URLs are masked automatically.
+- **Flight Recorder** — a running log of every request you've sent. Click any entry to re-open that exact response. "View All History" opens the full searchable list.
+
+You can hide the whole panel with the **Insights** icon in the activity bar if you want more room.
+
+---
+
+## 12. Ghost Mock Server (fake a server from your replies)
+
+Sometimes you want a stand-in server — for example, so a teammate's app can keep working while the real server is down. Ghost turns your **recorded responses** into a live local server.
+
+1. Send each request you want to mock at least once (Ghost replays what it recorded).
+2. Flip the **Ghost Mock Server** toggle in the sidebar card.
+3. Ghost starts at an address like `http://127.0.0.1:4010`. Point your app at it and it'll get back the recorded replies.
+4. Click **Open Dashboard** to see a live page of every mocked route and how many times each was hit (it lives at `/__orbit__`).
+
+Flip the toggle off to stop it.
+
+---
+
+## 12b. Settings
+
+Open **Settings** from the bottom of the activity bar. It's a window with a left-hand menu:
+
+- **General → Request** — app-wide request behavior:
+  - **Request timeout** (ms) — how long to wait for a response; **0 = never time out**. A request's own timeout (Settings tab) overrides this when set.
+  - **Max response size** (MB) — bodies larger than this are truncated; **0 = unlimited**.
+  - **SSL certificate verification** — global on/off for verifying HTTPS certificates (a request's "Skip TLS verification" overrides it for that request).
+  - **Disable cookies** — don't capture `Set-Cookie` headers.
+  - **Response format detection** — **Auto** parses JSON-looking bodies; **JSON** always tries to parse as JSON.
+- **Themes** — pick a theme (Orbit Dark, Midnight, Slate, Graphite) and an accent color; changes apply instantly and persist.
+- **Shortcuts** — the keyboard shortcuts reference.
+- **Data** — show the workspace file in your file manager, open the Variables manager, export/import, and clear history.
+- **Certificates** — TLS verification controls and notes.
+- **Proxy** — route all requests through an HTTP/HTTPS proxy (`http://host:port`, or with `user:pass@`). Leave blank to connect directly.
+- **About** — version and build info.
+
+Settings are global (they apply to every workspace) and are saved automatically.
+
+---
+
+## 13. Importing and exporting
+
+Find these in the **Import / Export** activity-bar icon and the **Tools** grid near the code panel:
+
+- **Import cURL** — paste a `curl ...` command (e.g. copied from your browser's dev tools) and Orbittest_Client turns it into a request.
+- **Import Postman** — open a Postman v2.1 collection `.json`; folders are preserved.
+- **Export Workspace** — save your whole workspace to a `.json` file to back up or share. (History is left out of exports.)
+
+---
+
+## 14. Workspaces (switching projects)
+
+A **workspace** is one `.json` file holding all your collections, environments, and history. By default it lives at `Documents/Orbittest/workspace.json`.
+
+Click the **workspace name** (next to the logo in the title bar) for a menu to:
+- **Open workspace file…** — load a different workspace `.json` you saved or received.
+- **New workspace…** — create a fresh, empty one wherever you choose.
+- Switch between **recent** workspaces in one click.
+- **Use default workspace** — jump back to the standard one.
+
+Orbittest_Client remembers the last workspace you used and reopens it next launch.
+
+---
+
+## 15. Resizing the layout
+
+Every section can be made bigger or smaller — hover the thin divider between two areas until the cursor changes, then **drag**:
+- Sidebar ↔ center
+- Request builder ↕ response
+- Response ↕ code panel
+- Response body ↔ schema panel
+- Center ↔ insights panel
+
+Your sizes are remembered between sessions. The code panel can also be collapsed entirely with the chevron on its header.
+
+---
+
+## 16. Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| **Ctrl + Enter** | Send the current request |
+| **Ctrl + S** | Save the current request |
+| **Ctrl + K** | Open the search / command palette |
+| **Ctrl + W** | Close the current tab |
+| **Esc** | Close an open menu or dialog |
+
+---
+
+## 17. Where your data lives
+
+- **Default workspace:** `Documents/Orbittest/workspace.json`
+- It's a plain JSON file written safely (so a crash mid-save won't corrupt it).
+- No data ever leaves your machine. Back it up by copying the file or using **Export Workspace**.
+
+---
+
+## 18. Troubleshooting
+
+| Symptom | What it usually means / what to do |
+| --- | --- |
+| **"Could not resolve host"** | The URL's domain is wrong, or you're offline. Check spelling and the **● Online** indicator. |
+| **"Connection refused"** | Nothing is listening at that address. If it's a local server, make sure it's running. |
+| **Request "timed out"** | The server took longer than your timeout (default 60s). Raise it in the request's **Settings** tab. |
+| **"TLS certificate problem"** | The server's HTTPS certificate couldn't be verified — usually a self-signed or misconfigured (missing intermediate) cert, even if it works in your browser. To test anyway, turn on **Skip TLS verification (insecure)** in the request's **Settings** tab. |
+| **Red `4xx` status** | The *request* was wrong — bad URL path, missing auth, or malformed body. Check those tabs. |
+| **Red `5xx` status** | The *server* failed. Usually not your fault; try again or check the server. |
+| **A `{{variable}}` came through literally** | No active environment, or the variable isn't defined there. Open **Environments** and check. |
+| **Body shows "not valid JSON"** | Fix the JSON (matching quotes/braces) or use the wand icon to format and spot the error. |
+| **Secret Guard warning** | A token or key appeared in the response — expected if you're testing auth; a heads-up otherwise. |
+
+---
+
+## 19. A complete example, start to finish
+
+Let's create a user, then verify it.
+
+1. **New request:** click **+** on a collection. In **Settings**, name it "Create User" and set folder "Users".
+2. **Method & URL:** choose **POST**, URL `https://jsonplaceholder.typicode.com/users`.
+3. **Body:** pick **JSON** and enter:
+   ```json
+   { "name": "Jane Cooper", "email": "jane@example.test", "role": "admin" }
+   ```
+4. **Post-Run:** open the tab, click the **"Status is one of"** snippet, and adjust it:
+   ```js
+   ot.test("created", () => {
+     ot.expect([200, 201]).toContain(ot.response.status);
+   });
+   ```
+5. **Send** (Ctrl+Enter). You should see a `201 Created` reply, the new user echoed back in the Response, and a green **pass** in the Tests tab.
+6. **Save** (Ctrl+S). The request is now in your sidebar to reuse anytime.
+
+That's the whole loop: build → send → read → validate → save. From here, explore environments, Ghost, and the Insights panel as you need them.
+
+---
+
+Questions or something not behaving? Check the [README](README.md) for the developer-side details, or the Troubleshooting table above.
