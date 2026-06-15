@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+scripts/deck/node_modules/
+
+# Build output
+dist/
+release/
+out/
+
+# Test / coverage artifacts
+coverage/
+
+# Generated presentation assets (regenerate via scripts/deck/build-deck.cjs)
+*.pptx
+
+# Logs & caches
+*.log
+.vite/
+.eslintcache
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local env / secrets
+.env
+.env.*
+!.env.example
+
+# License signing keys — the PRIVATE key must never be committed or shipped.
+secrets/
