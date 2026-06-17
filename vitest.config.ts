@@ -7,7 +7,7 @@ export default defineConfig({
     // Default to node (fast) for pure-logic tests; component/hook tests opt into jsdom
     // per-file with `// @vitest-environment jsdom`.
     environment: "node",
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "cli/**/*.test.ts"],
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     coverage: {

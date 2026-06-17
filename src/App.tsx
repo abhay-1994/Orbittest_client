@@ -23,6 +23,8 @@ import { freshRequest, id, methodClass } from "./lib/model";
 import { resolveRequest } from "./lib/codegen";
 import { emptyWrites, flattenWrites, overlayEnvironment, runPreRequestScript, runTestScript, type ScopedWrites, type TestResult } from "./lib/tests";
 import { effectiveEnvironment, upsertVariables } from "./lib/variables";
+import { collectVariables } from "./lib/variable-scan";
+import { VariableField } from "./components/VariableField";
 import { useResizable } from "./lib/useResizable";
 import { useToast } from "./lib/useToast";
 import { useAppSettings } from "./lib/useAppSettings";
@@ -184,6 +186,16 @@ export function App() {
   const effectiveEnv = useMemo(
     () => effectiveEnvironment(workspace, activeCollectionId, selectedEnvironment),
     [workspace, activeCollectionId, selectedEnvironment]
+  );
+
+  // Scope-tagged variable list for autocomplete + highlighting (includes script-defined locals).
+  const variables = useMemo(
+    () =>
+      collectVariables(workspace, activeCollectionId, selectedEnvironment, [
+        activeDraft?.preRequestScript,
+        activeDraft?.testScript
+      ]),
+    [workspace, activeCollectionId, selectedEnvironment, activeDraft?.preRequestScript, activeDraft?.testScript]
   );
 
   // ---------- workspace persistence ----------
@@ -452,11 +464,11 @@ export function App() {
       }
       if (!result.ok) {
         notify(result.error, "error");
-        setResponseTabs((prev) => ({ ...prev, [activeRequestId]: "response" }));
       } else if (result.item.schemaDiff.length) {
         notify(`Schema drift detected: ${result.item.schemaDiff.length} change(s)`, "info");
-        setResponseTabs((prev) => ({ ...prev, [activeRequestId]: "response" }));
       }
+      // Always land on the Response tab after a send. Test pass/fail is shown via the Tests dot.
+      setResponseTabs((prev) => ({ ...prev, [activeRequestId]: "response" }));
     } catch (error) {
       notify(error instanceof Error ? error.message : "Request failed.", "error");
     } finally {
@@ -934,15 +946,17 @@ export function App() {
                   onChange={(event) => patchDraft(activeRequestId, { ...activeDraft, method: event.target.value })}
                 >
                   {METHODS.map((method) => (
-                    <option key={method}>{method}</option>
+                    <option key={method} className={methodClass(method)}>
+                      {method}
+                    </option>
                   ))}
                 </select>
-                <input
-                  className="url-input"
+                <VariableField
+                  variant="url"
                   value={activeDraft.url}
-                  onChange={(event) => patchDraft(activeRequestId, { ...activeDraft, url: event.target.value })}
+                  onChange={(url) => patchDraft(activeRequestId, { ...activeDraft, url })}
+                  variables={variables}
                   placeholder="https://api.example.com/path or {{baseUrl}}/path"
-                  spellCheck={false}
                 />
                 <div className="send-split">
                   {sendingId ? (
@@ -1039,7 +1053,12 @@ export function App() {
                 </div>
               </div>
 
-              <RequestEditor draft={activeDraft} onChange={(next) => patchDraft(activeRequestId, next)} />
+              <RequestEditor
+                draft={activeDraft}
+                onChange={(next) => patchDraft(activeRequestId, next)}
+                variables={variables}
+                environment={effectiveEnv}
+              />
 
               <div className="splitter splitter-y" onPointerDown={dragEditor} title="Drag to resize the request editor" />
 

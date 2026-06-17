@@ -4,9 +4,14 @@ scripts/deck/node_modules/
 
 # Build output
 dist/
+dist-cli/
 release/
 release_v1/
 out/
+
+# CLI report artifacts
+orbittest-report.json
+orbittest-junit.xml
 
 # Test / coverage artifacts
 coverage/

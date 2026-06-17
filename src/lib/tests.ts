@@ -104,7 +104,13 @@ function runInSandbox(payload: SandboxPayload): Promise<SandboxResult> {
       if (event.data && event.data.nonce === nonce) finish(event.data.result as SandboxResult);
     };
     worker.onerror = (event: ErrorEvent) => {
-      finish({ results: [], writes: emptyWrites(), error: event.message || "Sandbox worker error" });
+      const message = event.message || "Sandbox worker error";
+      // Surface the failure as a visible result instead of an empty Tests tab.
+      finish(
+        payload.mode === "test"
+          ? { results: [{ id: crypto.randomUUID(), name: "Script error", passed: false, error: message }], writes: emptyWrites() }
+          : { results: [], writes: emptyWrites(), error: message }
+      );
     };
     worker.postMessage({ ...payload, nonce });
   });

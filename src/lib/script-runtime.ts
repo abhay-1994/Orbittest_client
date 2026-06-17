@@ -47,6 +47,18 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
 
   const writes: ScopedWrites = { local: {}, environment: {}, collection: {}, global: {} };
 
+  // Self-contained id generator — must NOT rely on crypto.randomUUID, which can throw in a
+  // non-secure-context worker and silently blow up the whole run.
+  let idSeq = 0;
+  const uid = () => `res-${Date.now().toString(36)}-${(idSeq++).toString(36)}`;
+  const safeUuid = () => {
+    try {
+      return crypto.randomUUID();
+    } catch {
+      return uid();
+    }
+  };
+
   // Capture console output so it can surface in the in-app Console. We pass this object in as
   // the `console` binding for the script, shadowing the worker's real console.
   const logs: string[] = [];
@@ -82,7 +94,7 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
     setCollectionVar: setter("collection"),
     setGlobalVar: setter("global"),
     timestamp: () => Date.now(),
-    uuid: () => crypto.randomUUID()
+    uuid: safeUuid
   };
 
   const results: TestResult[] = [];
@@ -90,7 +102,8 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
   if (mode === "pre") {
     try {
       const runner = new Function("ot", "console", `"use strict";\n${script}`);
-      runner({ ...api, data, iteration, console: con }, con);
+      // Object.assign (not spread) so the serialized worker source has no bundler helper refs.
+      runner(Object.assign({}, api, { data: data, iteration: iteration, console: con }), con);
       return { results, writes, logs };
     } catch (error) {
       return { results, writes, logs, error: error instanceof Error ? error.message : String(error) };
@@ -137,8 +150,7 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
     };
   };
 
-  const ot = {
-    ...api,
+  const ot = Object.assign({}, api, {
     data,
     iteration,
     console: con,
@@ -147,19 +159,19 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
     test(name: string, fn: () => void) {
       try {
         fn();
-        results.push({ id: crypto.randomUUID(), name, passed: true });
+        results.push({ id: uid(), name, passed: true });
       } catch (error) {
-        results.push({ id: crypto.randomUUID(), name, passed: false, error: error instanceof Error ? error.message : String(error) });
+        results.push({ id: uid(), name, passed: false, error: error instanceof Error ? error.message : String(error) });
       }
     }
-  };
+  });
 
   try {
     const runner = new Function("ot", "console", `"use strict";\n${script}`);
     runner(ot, con);
   } catch (error) {
     results.push({
-      id: crypto.randomUUID(),
+      id: uid(),
       name: "Script error",
       passed: false,
       error: error instanceof Error ? error.message : String(error)
@@ -176,12 +188,15 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
 export function runtimeWorkerSource(): string {
   return [
     '"use strict";',
-    "self.fetch = undefined;",
-    "self.XMLHttpRequest = undefined;",
-    "self.WebSocket = undefined;",
-    "self.importScripts = undefined;",
-    "self.indexedDB = undefined;",
-    "self.caches = undefined;",
+    // Neutralize network/storage globals. Some (indexedDB, caches) are getter-only on
+    // WorkerGlobalScope, so a plain assignment throws under strict mode — guard every one.
+    "(function () {",
+    "  var names = ['fetch', 'XMLHttpRequest', 'WebSocket', 'importScripts', 'indexedDB', 'caches'];",
+    "  for (var i = 0; i < names.length; i++) {",
+    "    try { Object.defineProperty(self, names[i], { value: undefined, configurable: true, writable: true }); }",
+    "    catch (e) { try { self[names[i]] = undefined; } catch (e2) { /* getter-only — leave it */ } }",
+    "  }",
+    "})();",
     `var __execute = (${executeScript.toString()});`,
     "self.onmessage = function (event) {",
     "  var data = event.data || {};",

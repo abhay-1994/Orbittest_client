@@ -1,18 +1,22 @@
 {
   "name": "orbittest-client",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Orbittest_Client - local-first API testing desktop app with flight recorder, ghost mock server, and contract drift radar.",
   "author": "Orbittest_Client",
   "main": "electron/main.cjs",
+  "bin": {
+    "orbittest": "dist-cli/orbittest.cjs"
+  },
   "scripts": {
     "dev": "concurrently -k \"npm:dev:renderer\" \"npm:dev:electron\"",
     "dev:renderer": "vite --host 127.0.0.1",
     "dev:electron": "wait-on tcp:5173 && node scripts/electron-start.cjs --dev .",
     "build": "tsc && vite build",
+    "build:cli": "vite build --config vite.cli.config.ts",
     "start": "node scripts/electron-start.cjs .",
     "dist": "npm run build && electron-builder",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && tsc --noEmit -p tsconfig.cli.json",
     "lint:eslint": "eslint .",
     "format": "prettier --write \"src/**/*.{ts,tsx}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx}\"",

@@ -130,12 +130,12 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
 
   const failedTests = testResults.filter((result) => !result.passed).length;
 
-  const tabs: Array<{ id: ResponseTab; label: string; badge?: number; dot?: "ok" | "warn" }> = [
+  const tabs: Array<{ id: ResponseTab; label: string; badge?: number; dot?: "ok" | "warn" | "fail" }> = [
     { id: "response", label: "Response" },
     { id: "headers", label: "Headers", badge: response ? Object.keys(response.headers).length : 0 },
     { id: "cookies", label: "Cookies", badge: cookies.length },
     { id: "timeline", label: "Timeline" },
-    { id: "tests", label: "Tests", badge: testResults.length, dot: testResults.length ? (failedTests ? "warn" : "ok") : undefined },
+    { id: "tests", label: "Tests", badge: testResults.length, dot: testResults.length ? (failedTests ? "fail" : "ok") : undefined },
     { id: "drift", label: "Drift Radar", dot: response ? (response.schemaDiff?.length ? "warn" : "ok") : undefined }
   ];
 
@@ -146,7 +146,7 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
           <button key={tab.id} className={`section-tab ${activeTab === tab.id ? "active" : ""}`} onClick={() => onTab(tab.id)}>
             {tab.label}
             {tab.badge ? <span className="tab-count">{tab.badge}</span> : null}
-            {tab.dot ? <span className={`tab-dot ${tab.dot === "warn" ? "warn" : ""}`} /> : null}
+            {tab.dot ? <span className={`tab-dot ${tab.dot}`} /> : null}
           </button>
         ))}
       </div>

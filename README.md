@@ -4,9 +4,9 @@
 
 # Orbittest_Client
 
-### The local-first API testing workstation — fast, private, and built for engineers who ship.
+### Your APIs, under control.
 
-**Send requests · inspect responses · catch schema drift · mock APIs · run data-driven suites — all on your machine. No account. No cloud.**
+**The local-first API testing workstation — send requests, inspect responses, catch schema drift, mock APIs, and run data-driven suites. All on your machine. No account. No cloud.**
 
 <br/>
 
@@ -45,6 +45,10 @@
 | | |
 |---|---|
 | 🚀 **Request workbench** | Full method/URL/params/headers/auth/body editor with GraphQL, form, and raw support. |
+| 🔑 **OAuth 2.0 auth** | Built-in **OAuth 2.0** token flow — request, store, and attach access tokens right from the auth editor. |
+| ✍️ **Syntax-highlighted editor** | A real **code editor** with JavaScript syntax highlighting for scripts and request bodies. |
+| 💡 **Variable autocomplete** | Live variable **scanning and autocomplete** — surfaces `{{variables}}` as you type. |
+| 🖱️ **Command-line runner** | New **CLI** to run collections and requests straight from the terminal — scriptable and CI-friendly. |
 | 🧠 **Insights rail** | A live **Orbit Score**, response timeline, and at-a-glance reliability — without leaving the response. |
 | 📡 **Contract Drift Radar** | Automatically diffs each response's **schema** against the last good one and flags breaking changes. |
 | 🛡️ **Secret Guard** | Scans responses, headers, and URLs for leaked tokens and credentials before you share them. |

@@ -33,6 +33,9 @@ contextBridge.exposeInMainWorld("orbit", {
     get: () => ipcRenderer.invoke("settings:get"),
     set: (settings) => ipcRenderer.invoke("settings:set", settings)
   },
+  window: {
+    setTitleBarOverlay: (overlay) => ipcRenderer.invoke("window:setTitleBarOverlay", overlay)
+  },
   app: {
     info: () => ipcRenderer.invoke("app:info"),
     openWorkspaceFolder: () => ipcRenderer.invoke("app:openWorkspaceFolder"),
@@ -52,5 +55,12 @@ contextBridge.exposeInMainWorld("orbit", {
       ipcRenderer.on("update:status", listener);
       return () => ipcRenderer.removeListener("update:status", listener);
     }
+  },
+  oauth: {
+    meta: (requestId) => ipcRenderer.invoke("oauth:meta", requestId),
+    setSecret: (requestId, secret) => ipcRenderer.invoke("oauth:setSecret", requestId, secret),
+    clearToken: (requestId) => ipcRenderer.invoke("oauth:clearToken", requestId),
+    authorize: (requestId, config, environment) => ipcRenderer.invoke("oauth:authorize", requestId, config, environment),
+    fetchToken: (requestId, config, environment) => ipcRenderer.invoke("oauth:fetchToken", requestId, config, environment)
   }
 });

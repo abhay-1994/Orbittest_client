@@ -12,6 +12,7 @@ const { startGhostServer, stopGhostServer, getGhostState } = require("./lib/ghos
 const { looksLikeWorkspace, migrateRequest, migrateWorkspace, createStarterWorkspace } = require("./lib/workspace-schema.cjs");
 const { importPostmanCollection, stableStringify, safeFileName } = require("./lib/import-export.cjs");
 const license = require("./lib/license.cjs");
+const oauth = require("./lib/oauth.cjs");
 
 const isDev = process.env.ORBIT_DEV_SERVER === "1";
 
@@ -413,6 +414,27 @@ async function recordHistory(item) {
   return item;
 }
 
+// Build a multipart/form-data body from the request's formData rows. Text fields are appended
+// as-is (with variables resolved); file fields are read from disk and attached with a filename.
+async function buildMultipart(request, environment) {
+  if (["GET", "HEAD"].includes(request.method)) return undefined;
+  const form = new FormData();
+  for (const row of request.formData || []) {
+    if (row.enabled === false || !row.key) continue;
+    const key = resolveVariables(row.key, environment);
+    if (row.kind === "file") {
+      if (!row.filePath) continue;
+      const buffer = await fs.readFile(row.filePath);
+      const name = row.fileName || path.basename(row.filePath);
+      const type = row.contentType || "application/octet-stream";
+      form.append(key, new Blob([buffer], { type }), name);
+    } else {
+      form.append(key, resolveVariables(row.value || "", environment));
+    }
+  }
+  return form;
+}
+
 async function sendRequest(sendId, request, environment) {
   const startedAt = Date.now();
   const controller = new AbortController();
@@ -434,7 +456,38 @@ async function sendRequest(sendId, request, environment) {
 
   const headers = headersFromRows(request.headers, environment);
   applyAuth(request, environment, url, headers);
-  const body = buildBody(request, environment, headers);
+
+  // OAuth 2.0 is resolved here (not in the pure applyAuth) because it may refresh/fetch a token
+  // over the network. A valid stored token is reused; otherwise it's refreshed/fetched on demand.
+  if (request.auth?.type === "oauth2") {
+    const cfg = request.auth.oauth2 || {};
+    const token = await oauth.ensureToken(request.id, cfg, (value) => resolveVariables(value, environment));
+    if (!token.ok) {
+      clearTimeout(timer);
+      inflightSends.delete(sendId);
+      return { ok: false, error: `OAuth: ${token.error}` };
+    }
+    const prefix = (cfg.headerPrefix || token.tokenType || "Bearer").trim();
+    if (cfg.addTo === "query") url.searchParams.set("access_token", token.accessToken);
+    else headers["Authorization"] = `${prefix} ${token.accessToken}`;
+  }
+
+  let body;
+  if (request.bodyType === "multipart") {
+    // Let undici set the multipart Content-Type (with its boundary); drop any manual one.
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === "content-type") delete headers[key];
+    }
+    try {
+      body = await buildMultipart(request, environment);
+    } catch (error) {
+      clearTimeout(timer);
+      inflightSends.delete(sendId);
+      return { ok: false, error: `Multipart body: ${error && error.message ? error.message : String(error)}` };
+    }
+  } else {
+    body = buildBody(request, environment, headers);
+  }
 
   try {
     const insecure = request.settings?.insecureTLS === true || appSettings.sslVerify === false;
@@ -682,6 +735,82 @@ ipcMain.handle("workspace:clearHistory", async (_, requestId) => {
   return workspace;
 });
 
+// ---------- OAuth 2.0 ----------
+
+// Run the Authorization Code flow: open a child window at the provider's authorize URL and
+// intercept the redirect to capture the `code`, then exchange it for tokens (with PKCE + state).
+async function runAuthorize(requestId, rawConfig, environment) {
+  const resolve = (value) => resolveVariables(value, environment);
+  const cfg = oauth.resolveConfig(rawConfig, resolve);
+  if (!cfg.authUrl) return { ok: false, error: "Authorization URL is required." };
+  if (!cfg.redirectUri) return { ok: false, error: "Redirect URI is required." };
+
+  const state = oauth.createState();
+  const pkce = cfg.usePkce === false ? null : oauth.createPkce();
+  let authorizeUrl;
+  try {
+    authorizeUrl = oauth.buildAuthorizeUrl(cfg, { state, challenge: pkce && pkce.challenge });
+  } catch {
+    return { ok: false, error: "Authorization URL is not a valid URL." };
+  }
+
+  let authWindow = null;
+  try {
+    const code = await new Promise((resolveCode, rejectCode) => {
+      authWindow = new BrowserWindow({
+        parent: mainWindow,
+        width: 520,
+        height: 700,
+        show: true,
+        autoHideMenuBar: true,
+        title: "Sign in",
+        webPreferences: { nodeIntegration: false, contextIsolation: true, partition: "persist:oauth" }
+      });
+
+      // Catch the redirect to our callback URL before the window tries to load it.
+      const handle = (event, navUrl) => {
+        if (!navUrl || !navUrl.startsWith(cfg.redirectUri)) return;
+        event.preventDefault();
+        try {
+          const params = new URL(navUrl).searchParams;
+          const err = params.get("error");
+          if (err) rejectCode(new Error(params.get("error_description") || err));
+          else if (params.get("state") !== state) rejectCode(new Error("State mismatch — request aborted."));
+          else if (params.get("code")) resolveCode(params.get("code"));
+          else rejectCode(new Error("Authorization response contained no code."));
+        } catch (error) {
+          rejectCode(error);
+        }
+        if (authWindow && !authWindow.isDestroyed()) authWindow.close();
+      };
+
+      authWindow.webContents.on("will-redirect", handle);
+      authWindow.webContents.on("will-navigate", handle);
+      authWindow.on("closed", () => rejectCode(new Error("Sign-in window was closed.")));
+      authWindow.loadURL(authorizeUrl).catch(rejectCode);
+    });
+    const meta = await oauth.exchangeCode(requestId, rawConfig, code, pkce && pkce.verifier, resolve);
+    return { ok: true, ...meta };
+  } catch (error) {
+    return { ok: false, error: error && error.message ? error.message : String(error) };
+  } finally {
+    if (authWindow && !authWindow.isDestroyed()) authWindow.close();
+  }
+}
+
+ipcMain.handle("oauth:meta", (_, requestId) => oauth.metaFor(requestId));
+ipcMain.handle("oauth:setSecret", (_, requestId, secret) => oauth.setSecret(requestId, secret));
+ipcMain.handle("oauth:clearToken", (_, requestId) => oauth.clearToken(requestId));
+ipcMain.handle("oauth:authorize", (_, requestId, config, environment) => runAuthorize(requestId, config, environment));
+ipcMain.handle("oauth:fetchToken", async (_, requestId, config, environment) => {
+  try {
+    const meta = await oauth.fetchClientCredentials(requestId, config, (value) => resolveVariables(value, environment));
+    return { ok: true, ...meta };
+  } catch (error) {
+    return { ok: false, error: error && error.message ? error.message : String(error) };
+  }
+});
+
 ipcMain.handle("api:send", async (_, sendId, request, environment) => sendRequest(sendId, request, environment));
 
 ipcMain.handle("api:cancel", async (_, sendId) => {
@@ -763,6 +892,21 @@ ipcMain.handle("io:saveReport", async (_, { format, content }) => {
 
 ipcMain.handle("settings:get", async () => appSettings);
 ipcMain.handle("settings:set", async (_, next) => saveSettings(next));
+
+// Recolor the native window-controls overlay (min/max/close) to match the active theme.
+// Only Windows/Linux draw this overlay; macOS uses native traffic lights, so skip it there.
+ipcMain.handle("window:setTitleBarOverlay", (_, overlay) => {
+  if (process.platform === "darwin" || !mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    mainWindow.setTitleBarOverlay({
+      color: overlay.color,
+      symbolColor: overlay.symbolColor,
+      height: 36
+    });
+  } catch {
+    /* overlay unsupported on this platform/build — ignore */
+  }
+});
 ipcMain.handle("app:info", async () => ({
   name: app.getName(),
   version: app.getVersion(),
@@ -810,6 +954,7 @@ app.whenReady().then(async () => {
   if (process.platform === "win32") app.setAppUserModelId("com.orbittest.client");
   // Wire the license engine to OS-encrypted storage and turn enforcement on.
   license.configure({ storePath: path.join(app.getPath("userData"), "orbit-license.dat"), safeStorage });
+  oauth.configure({ storePath: path.join(app.getPath("userData"), "orbit-oauth.dat"), safeStorage });
   licenseReady = true;
   await restoreLastWorkspace();
   await loadSettings();

@@ -17,7 +17,7 @@ import {
   X
 } from "lucide-react";
 import type { AppInfo, AppSettings, LicenseActivateResult, LicenseState, UpdateStatus } from "../vite-env";
-import { ACCENTS, THEMES } from "../lib/theme";
+import { ACCENTS, AUTO_THEME_ID, THEMES } from "../lib/theme";
 
 type Section = "general" | "themes" | "shortcuts" | "data" | "license" | "addons" | "certificates" | "proxy" | "about";
 
@@ -238,6 +238,17 @@ export function SettingsModal(props: Props) {
                       {theme.name}
                     </button>
                   ))}
+                  <button
+                    className={`theme-card ${settings.theme === AUTO_THEME_ID ? "active" : ""}`}
+                    onClick={() => props.onUpdate({ theme: AUTO_THEME_ID })}
+                  >
+                    <span className="theme-swatch" data-theme-preview="auto">
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                    Auto (match system)
+                  </button>
                 </div>
                 <div className="set-group-title">Accent color</div>
                 <div className="accent-row">
@@ -391,7 +402,7 @@ export function SettingsModal(props: Props) {
               <div className="about-pane">
                 <img src="./orbLogo.png" alt="" width={64} height={64} />
                 <h3>{props.appInfo?.name || "Orbittest_Client"}</h3>
-                <span className="about-version">Version {props.appInfo?.version || "1.0.0"}</span>
+                <span className="about-version">Version {props.appInfo?.version || "1.0.1"}</span>
                 <div className="about-grid">
                   <span>Platform</span>
                   <code>{props.appInfo?.platform || "—"}</code>

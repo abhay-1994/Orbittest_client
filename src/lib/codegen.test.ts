@@ -63,6 +63,39 @@ describe("toCurl", () => {
   });
 });
 
+describe("multipart/form-data codegen", () => {
+  const mpRequest = () =>
+    baseRequest({
+      method: "POST",
+      bodyType: "multipart",
+      formData: [
+        { id: "f1", key: "name", kind: "text", value: "{{token}}" },
+        { id: "f2", key: "avatar", kind: "file", filePath: "/tmp/pic.png", fileName: "pic.png" }
+      ]
+    });
+
+  it("curl emits -F fields with @ for files and resolves variables", () => {
+    const out = toCurl(mpRequest(), env);
+    expect(out).toContain("-F 'name=secret123'");
+    expect(out).toContain("-F 'avatar=@/tmp/pic.png'");
+    expect(out).not.toContain("-d ");
+  });
+
+  it("fetch builds a FormData body", () => {
+    const out = toFetch(mpRequest(), env);
+    expect(out).toContain("const form = new FormData();");
+    expect(out).toContain('form.append("name", "secret123");');
+    expect(out).toContain("body: form");
+  });
+
+  it("python splits text into data and files into open() handles", () => {
+    const out = toPython(mpRequest(), env);
+    expect(out).toContain("files=files");
+    expect(out).toContain('open("/tmp/pic.png", "rb")');
+    expect(out).toContain("data=data");
+  });
+});
+
 describe("toFetch / toAxios / toPython", () => {
   it("fetch output is valid-looking and carries the method", () => {
     const out = toFetch(baseRequest({ method: "POST", bodyType: "json", body: '{"a":1}' }), env);

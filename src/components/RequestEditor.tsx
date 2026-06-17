@@ -1,8 +1,12 @@
 import React, { useMemo, useRef, useState } from "react";
 import { PanelLeftClose, PanelLeftOpen, Plus, Trash2, WandSparkles } from "lucide-react";
-import type { ApiRequest, AuthType, BodyType, KeyValueRow } from "../vite-env";
-import { emptyRow } from "../lib/model";
+import type { ApiRequest, AuthType, BodyType, Environment, KeyValueRow, MultipartRow, OAuth2Config } from "../vite-env";
+import { emptyRow, id } from "../lib/model";
 import { SNIPPETS } from "../lib/snippets";
+import { VariableField } from "./VariableField";
+import { OAuth2Editor } from "./OAuth2Editor";
+import { CodeEditor } from "./CodeEditor";
+import type { VarInfo } from "../lib/variable-scan";
 
 export type RequestSection = "params" | "headers" | "auth" | "body" | "prerequest" | "tests" | "settings";
 
@@ -61,11 +65,13 @@ export function KVEditor({
 function KVTable({
   label,
   rows,
-  onChange
+  onChange,
+  variables
 }: {
   label: string;
   rows: KeyValueRow[];
   onChange: (rows: KeyValueRow[]) => void;
+  variables: VarInfo[];
 }) {
   const [focusTarget, setFocusTarget] = useState<{ id: string; field: "key" | "value" | "description" } | null>(null);
 
@@ -97,19 +103,21 @@ function KVTable({
               title="Enabled"
             />
           </span>
-          <input
+          <VariableField
+            variant="cell"
             autoFocus={focusTarget?.id === row.id && focusTarget.field === "key"}
             value={row.key}
-            onChange={(event) => update(row.id, { key: event.target.value })}
+            onChange={(key) => update(row.id, { key })}
+            variables={variables}
             placeholder="Key"
-            spellCheck={false}
           />
-          <input
+          <VariableField
+            variant="cell"
             autoFocus={focusTarget?.id === row.id && focusTarget.field === "value"}
             value={row.value}
-            onChange={(event) => update(row.id, { value: event.target.value })}
+            onChange={(value) => update(row.id, { value })}
+            variables={variables}
             placeholder="Value"
-            spellCheck={false}
           />
           <input
             autoFocus={focusTarget?.id === row.id && focusTarget.field === "description"}
@@ -144,29 +152,94 @@ function KVTable({
   );
 }
 
-function AuthEditor({ draft, onChange }: { draft: ApiRequest; onChange: (draft: ApiRequest) => void }) {
+const OAUTH2_DEFAULTS: OAuth2Config = { grant: "authorization_code", usePkce: true, clientAuth: "body", addTo: "header" };
+
+function newMultipartRow(): MultipartRow {
+  return { id: id("mp"), key: "", kind: "text", value: "", enabled: true };
+}
+
+/** multipart/form-data editor: each row is a text value or a file picked from disk. */
+function MultipartEditor({
+  rows,
+  onChange,
+  variables
+}: {
+  rows: MultipartRow[];
+  onChange: (rows: MultipartRow[]) => void;
+  variables: VarInfo[];
+}) {
+  const update = (rowId: string, patch: Partial<MultipartRow>) => onChange(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
+
+  const pickFile = async (rowId: string) => {
+    const file = await window.orbit.app.pickFile("Choose a file to upload");
+    if (file) update(rowId, { filePath: file, fileName: file.split(/[\\/]/).pop() || file });
+  };
+
+  return (
+    <div className="multipart-editor">
+      {rows.map((row) => (
+        <div className={`multipart-row ${row.enabled === false ? "disabled" : ""}`} key={row.id}>
+          <input type="checkbox" checked={row.enabled !== false} onChange={(event) => update(row.id, { enabled: event.target.checked })} title="Enabled" />
+          <VariableField variant="cell" value={row.key} onChange={(key) => update(row.id, { key })} variables={variables} placeholder="Key" />
+          <select value={row.kind} onChange={(event) => update(row.id, { kind: event.target.value as "text" | "file" })}>
+            <option value="text">Text</option>
+            <option value="file">File</option>
+          </select>
+          {row.kind === "file" ? (
+            <button className="multipart-file" onClick={() => void pickFile(row.id)} title={row.filePath || "Choose a file"}>
+              {row.fileName ? <span className="mp-fname">{row.fileName}</span> : <span className="mp-pick">Choose file…</span>}
+            </button>
+          ) : (
+            <VariableField variant="cell" value={row.value || ""} onChange={(value) => update(row.id, { value })} variables={variables} placeholder="Value" />
+          )}
+          <button className="icon-btn danger" title="Remove field" onClick={() => onChange(rows.filter((item) => item.id !== row.id))}>
+            <Trash2 size={13} />
+          </button>
+        </div>
+      ))}
+      <button className="kv-add" onClick={() => onChange([...rows, newMultipartRow()])}>
+        <Plus size={13} /> Add field
+      </button>
+    </div>
+  );
+}
+
+function AuthEditor({
+  draft,
+  onChange,
+  variables,
+  environment
+}: {
+  draft: ApiRequest;
+  onChange: (draft: ApiRequest) => void;
+  variables: VarInfo[];
+  environment: Environment | null;
+}) {
   const auth = draft.auth || { type: "none" as AuthType, addTo: "header" as const };
   const patch = (next: Partial<ApiRequest["auth"]>) => onChange({ ...draft, auth: { ...auth, ...next } });
+  const selectType = (type: AuthType) =>
+    patch(type === "oauth2" && !auth.oauth2 ? { type, oauth2: OAUTH2_DEFAULTS } : { type });
   return (
     <div className="auth-editor">
       <label className="field-label">
         Type
-        <select value={auth.type} onChange={(event) => patch({ type: event.target.value as AuthType })}>
+        <select value={auth.type} onChange={(event) => selectType(event.target.value as AuthType)}>
           <option value="none">No Auth</option>
           <option value="bearer">Bearer Token</option>
           <option value="basic">Basic Auth</option>
           <option value="apikey">API Key</option>
+          <option value="oauth2">OAuth 2.0</option>
         </select>
       </label>
       {auth.type === "none" && <p className="muted">No authorization is attached to this request.</p>}
       {auth.type === "bearer" && (
         <label className="field-label">
           Token
-          <input
+          <VariableField
             value={auth.token || ""}
-            onChange={(event) => patch({ token: event.target.value })}
+            onChange={(token) => patch({ token })}
+            variables={variables}
             placeholder="Token or {{variable}}"
-            spellCheck={false}
           />
         </label>
       )}
@@ -174,7 +247,7 @@ function AuthEditor({ draft, onChange }: { draft: ApiRequest; onChange: (draft: 
         <div className="auth-grid">
           <label className="field-label">
             Username
-            <input value={auth.username || ""} onChange={(event) => patch({ username: event.target.value })} spellCheck={false} />
+            <VariableField value={auth.username || ""} onChange={(username) => patch({ username })} variables={variables} />
           </label>
           <label className="field-label">
             Password
@@ -186,11 +259,11 @@ function AuthEditor({ draft, onChange }: { draft: ApiRequest; onChange: (draft: 
         <div className="auth-grid three">
           <label className="field-label">
             Key
-            <input value={auth.key || ""} onChange={(event) => patch({ key: event.target.value })} placeholder="X-Api-Key" spellCheck={false} />
+            <VariableField value={auth.key || ""} onChange={(key) => patch({ key })} variables={variables} placeholder="X-Api-Key" />
           </label>
           <label className="field-label">
             Value
-            <input value={auth.value || ""} onChange={(event) => patch({ value: event.target.value })} spellCheck={false} />
+            <VariableField value={auth.value || ""} onChange={(value) => patch({ value })} variables={variables} />
           </label>
           <label className="field-label">
             Add to
@@ -200,6 +273,16 @@ function AuthEditor({ draft, onChange }: { draft: ApiRequest; onChange: (draft: 
             </select>
           </label>
         </div>
+      )}
+      {auth.type === "oauth2" && (
+        <OAuth2Editor
+          key={draft.id}
+          requestId={draft.id}
+          config={auth.oauth2 || OAUTH2_DEFAULTS}
+          environment={environment}
+          variables={variables}
+          onChange={(oauth2) => patch({ oauth2 })}
+        />
       )}
     </div>
   );
@@ -269,14 +352,7 @@ function ScriptEditor({ kind, value, onChange }: { kind: ScriptKind; value: stri
             </button>
           )}
         </div>
-        <textarea
-          ref={ref}
-          className="code-input script"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={SCRIPT_HINTS[kind]}
-          spellCheck={false}
-        />
+        <CodeEditor textareaRef={ref} value={value} onChange={onChange} placeholder={SCRIPT_HINTS[kind]} />
       </div>
     </div>
   );
@@ -285,9 +361,11 @@ function ScriptEditor({ kind, value, onChange }: { kind: ScriptKind; value: stri
 type Props = {
   draft: ApiRequest;
   onChange: (draft: ApiRequest) => void;
+  variables: VarInfo[];
+  environment: Environment | null;
 };
 
-export function RequestEditor({ draft, onChange }: Props) {
+export function RequestEditor({ draft, onChange, variables, environment }: Props) {
   const [section, setSection] = useState<RequestSection>("params");
   const bodyType = draft.bodyType || "none";
 
@@ -335,16 +413,16 @@ export function RequestEditor({ draft, onChange }: Props) {
         {section === "params" && (
           <>
             <div className="section-caption">Query Params</div>
-            <KVTable label="param" rows={draft.query} onChange={(query) => onChange({ ...draft, query })} />
+            <KVTable label="param" rows={draft.query} onChange={(query) => onChange({ ...draft, query })} variables={variables} />
           </>
         )}
         {section === "headers" && (
           <>
             <div className="section-caption">Headers</div>
-            <KVTable label="header" rows={draft.headers} onChange={(headers) => onChange({ ...draft, headers })} />
+            <KVTable label="header" rows={draft.headers} onChange={(headers) => onChange({ ...draft, headers })} variables={variables} />
           </>
         )}
-        {section === "auth" && <AuthEditor draft={draft} onChange={onChange} />}
+        {section === "auth" && <AuthEditor draft={draft} onChange={onChange} variables={variables} environment={environment} />}
         {section === "body" && (
           <div className="body-editor">
             <div className="body-controls">
@@ -362,6 +440,7 @@ export function RequestEditor({ draft, onChange }: Props) {
                 <option value="json">JSON</option>
                 <option value="text">Text</option>
                 <option value="form">Form URL-encoded</option>
+                <option value="multipart">Form Data (multipart)</option>
                 <option value="graphql">GraphQL</option>
               </select>
               {bodyType === "json" && (
@@ -371,38 +450,48 @@ export function RequestEditor({ draft, onChange }: Props) {
               )}
               {bodyIsInvalidJson && <span className="field-error">Body is not valid JSON.</span>}
             </div>
-            {bodyType === "form" && <KVTable label="field" rows={draft.formRows || []} onChange={(formRows) => onChange({ ...draft, formRows })} />}
+            {bodyType === "form" && (
+              <KVTable label="field" rows={draft.formRows || []} onChange={(formRows) => onChange({ ...draft, formRows })} variables={variables} />
+            )}
+            {bodyType === "multipart" && (
+              <MultipartEditor rows={draft.formData || []} onChange={(formData) => onChange({ ...draft, formData })} variables={variables} />
+            )}
             {bodyType === "graphql" && (
               <div className="graphql-editor">
                 <label className="graphql-field">
                   <span>Query</span>
-                  <textarea
-                    className="code-input"
+                  <VariableField
+                    variant="code"
+                    multiline
                     value={draft.graphql?.query || ""}
-                    onChange={(event) => onChange({ ...draft, graphql: { variables: draft.graphql?.variables || "", query: event.target.value } })}
+                    onChange={(query) => onChange({ ...draft, graphql: { variables: draft.graphql?.variables || "", query } })}
+                    variables={variables}
                     placeholder={"query {\n  users {\n    id\n    name\n  }\n}"}
-                    spellCheck={false}
                   />
                 </label>
                 <label className="graphql-field">
                   <span>Variables (JSON)</span>
-                  <textarea
-                    className="code-input graphql-vars"
+                  <VariableField
+                    variant="code"
+                    multiline
+                    className="vf-gqlvars"
                     value={draft.graphql?.variables || ""}
-                    onChange={(event) => onChange({ ...draft, graphql: { query: draft.graphql?.query || "", variables: event.target.value } })}
+                    onChange={(vars) => onChange({ ...draft, graphql: { query: draft.graphql?.query || "", variables: vars } })}
+                    variables={variables}
                     placeholder={'{ "id": 1 }'}
-                    spellCheck={false}
                   />
                 </label>
               </div>
             )}
             {(bodyType === "json" || bodyType === "text") && (
-              <textarea
-                className={`code-input ${bodyIsInvalidJson ? "invalid" : ""}`}
+              <VariableField
+                variant="code"
+                multiline
+                className={bodyIsInvalidJson ? "invalid" : ""}
                 value={draft.body}
-                onChange={(event) => onChange({ ...draft, body: event.target.value })}
+                onChange={(body) => onChange({ ...draft, body })}
+                variables={variables}
                 placeholder={bodyType === "json" ? '{ "hello": "orbit" }' : "Raw body text"}
-                spellCheck={false}
               />
             )}
             {bodyType === "none" && <p className="muted">This request has no body.</p>}

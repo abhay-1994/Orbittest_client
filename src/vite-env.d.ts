@@ -9,7 +9,37 @@ export type KeyValueRow = {
   description?: string;
 };
 
-export type AuthType = "none" | "bearer" | "basic" | "apikey";
+export type AuthType = "none" | "bearer" | "basic" | "apikey" | "oauth2";
+
+export type OAuth2Grant = "authorization_code" | "client_credentials";
+
+/** Non-secret OAuth 2.0 config stored in the workspace. The client secret + tokens live only
+ *  in the OS-encrypted store (main process), never here. */
+export type OAuth2Config = {
+  grant: OAuth2Grant;
+  authUrl?: string;
+  tokenUrl?: string;
+  clientId?: string;
+  scope?: string;
+  redirectUri?: string;
+  usePkce?: boolean;
+  clientAuth?: "body" | "basic";
+  audience?: string;
+  headerPrefix?: string;
+  addTo?: "header" | "query";
+};
+
+/** Token metadata exposed to the renderer — never the raw secret or token value. */
+export type OAuth2Meta = {
+  hasSecret: boolean;
+  hasToken: boolean;
+  hasRefresh: boolean;
+  tokenType: string | null;
+  scope: string | null;
+  expiresAt: number | null;
+};
+
+export type OAuth2Result = ({ ok: true } & OAuth2Meta) | { ok: false; error: string };
 
 export type AuthConfig = {
   type: AuthType;
@@ -19,9 +49,22 @@ export type AuthConfig = {
   key?: string;
   value?: string;
   addTo?: "header" | "query";
+  oauth2?: OAuth2Config;
 };
 
-export type BodyType = "none" | "json" | "text" | "form" | "graphql";
+export type BodyType = "none" | "json" | "text" | "form" | "multipart" | "graphql";
+
+/** A multipart/form-data field — either a text value or a file picked from disk. */
+export type MultipartRow = {
+  id: string;
+  key: string;
+  enabled?: boolean;
+  kind: "text" | "file";
+  value?: string;
+  filePath?: string;
+  fileName?: string;
+  contentType?: string;
+};
 
 export type GraphQLBody = {
   query: string;
@@ -46,6 +89,8 @@ export type ApiRequest = {
   bodyType: BodyType;
   body: string;
   formRows: KeyValueRow[];
+  /** multipart/form-data fields (text + file uploads). */
+  formData?: MultipartRow[];
   auth: AuthConfig;
   graphql?: GraphQLBody;
   preRequestScript?: string;
@@ -282,6 +327,9 @@ declare global {
         get: () => Promise<AppSettings>;
         set: (settings: Partial<AppSettings>) => Promise<AppSettings>;
       };
+      window: {
+        setTitleBarOverlay: (overlay: { color: string; symbolColor: string }) => Promise<void>;
+      };
       app: {
         info: () => Promise<AppInfo>;
         openWorkspaceFolder: () => Promise<void>;
@@ -297,6 +345,13 @@ declare global {
         check: () => Promise<UpdateCheckResult>;
         install: () => Promise<void>;
         onStatus: (callback: (status: UpdateStatus) => void) => () => void;
+      };
+      oauth: {
+        meta: (requestId: string) => Promise<OAuth2Meta>;
+        setSecret: (requestId: string, secret: string) => Promise<OAuth2Meta>;
+        clearToken: (requestId: string) => Promise<OAuth2Meta>;
+        authorize: (requestId: string, config: OAuth2Config, environment: Environment | null) => Promise<OAuth2Result>;
+        fetchToken: (requestId: string, config: OAuth2Config, environment: Environment | null) => Promise<OAuth2Result>;
       };
     };
   }

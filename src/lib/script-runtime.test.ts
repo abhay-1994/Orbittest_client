@@ -38,6 +38,53 @@ describe("executeScript (pure runtime)", () => {
     const out = executeScript({ mode: "pre", script: `ot.setVar("copy", ot.env.get("host"));`, baseVars: { host: "x" } });
     expect(out.writes.local.copy).toBe("x");
   });
+
+  it("records a failing assertion as a result (not an empty list)", () => {
+    const out = executeScript({ mode: "test", script: `ot.test("is 201", () => ot.expect(ot.response.status).toBe(201));`, baseVars: {}, response });
+    expect(out.results).toHaveLength(1);
+    expect(out.results[0].passed).toBe(false);
+    expect(out.results[0].error).toContain("to be 201");
+  });
+});
+
+describe("runtimeWorkerSource (sandbox serialization)", () => {
+  // The worker is built from executeScript.toString(); it must stay self-contained — no object
+  // spread (bundlers hoist it to a module helper) and no bare crypto.randomUUID (throws in some
+  // worker contexts). Either would silently blank the Tests tab.
+  it("is self-contained: uses Object.assign and guards crypto", () => {
+    const source = runtimeWorkerSource();
+    expect(source).toContain("Object.assign");
+    expect(source).toContain("self.onmessage");
+    // no bundler spread/assign helper references leaked into the serialized function
+    expect(source).not.toMatch(/__spread|_objectSpread|__assign\b/);
+    // every crypto.randomUUID call must be guarded (inside safeUuid's try) — none bare in test()
+    expect(source).not.toContain("id: crypto.randomUUID()");
+  });
+
+  it("the serialized worker actually executes a script end-to-end", () => {
+    const source = runtimeWorkerSource();
+    // Simulate the Worker global: install the source onto a fake `self`, then drive onmessage.
+    const fakeSelf: Record<string, unknown> = {};
+    // Reproduce the real failure: a getter-only global (like WorkerGlobalScope.indexedDB) must
+    // not crash the worker's neutralization step.
+    Object.defineProperty(fakeSelf, "indexedDB", { get: () => ({}), configurable: false });
+    new Function("self", source)(fakeSelf);
+    let captured: { nonce: string; result: { results: Array<{ passed: boolean }> } } | undefined;
+    (fakeSelf as { postMessage: (m: unknown) => void }).postMessage = (msg) => {
+      captured = msg as typeof captured;
+    };
+    (fakeSelf as { onmessage: (e: { data: unknown }) => void }).onmessage({
+      data: {
+        nonce: "n1",
+        mode: "test",
+        script: `ot.test("ok", () => ot.expect(ot.response.status).toBe(200));`,
+        baseVars: {},
+        response
+      }
+    });
+    expect(captured?.nonce).toBe("n1");
+    expect(captured?.result.results[0].passed).toBe(true);
+  });
 });
 
 describe("runtimeWorkerSource (assembled worker code)", () => {

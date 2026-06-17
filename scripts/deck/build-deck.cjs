@@ -84,7 +84,7 @@ const num = () => ++N;
   s.addShape(pptx.ShapeType.rect, { x: 0, y: 0, w: W, h: H, fill: { color: C.bg, transparency: 30 }, line: { type: "none" } });
   s.addImage({ path: LOGO, x: W / 2 - 0.95, y: 1.35, w: 1.9, h: 1.9 });
   s.addText("ORBITTEST_CLIENT", { x: 0, y: 3.4, w: W, h: 0.85, fontFace: FONT, fontSize: 40, bold: true, color: C.text, align: "center", charSpacing: 3 });
-  s.addText("The local-first API client that watches your back.", { x: 0, y: 4.25, w: W, h: 0.55, fontFace: FONT, fontSize: 20, color: C.green, align: "center" });
+  s.addText("Your APIs, under control.", { x: 0, y: 4.25, w: W, h: 0.55, fontFace: FONT, fontSize: 20, color: C.green, align: "center" });
   s.addText("Send requests, read replies — and automatically catch schema drift, leaked secrets,\nand health regressions. Mock a server from your own responses. All on your machine.",
     { x: 1.5, y: 4.85, w: W - 3, h: 0.9, fontFace: FONT, fontSize: 13.5, color: C.mid, align: "center", lineSpacingMultiple: 1.15 });
   s.addShape(pptx.ShapeType.roundRect, { x: W / 2 - 1.5, y: 5.95, w: 3.0, h: 0.5, rectRadius: 0.25, fill: { color: "0E1A30" }, line: { color: C.blue, width: 1 } });
@@ -123,15 +123,16 @@ const num = () => ++N;
   s.addText(para, { x: 0.6, y: 2.05, w: 5.0, h: 1.8, fontFace: FONT, fontSize: 14, color: C.mid, lineSpacingMultiple: 1.25 });
   const facts = [
     ["Local-first", "Your work lives in one workspace.json — no account, no cloud."],
-    ["Built for testing", "Pre/post-run scripts, assertions, environments, collection runs."],
+    ["Built for testing", "Scripts, assertions, environments, collection & CI runs."],
+    ["Dark & light themes", "Polished UI with an auto mode that matches your OS."],
     ["Electron desktop", "Cross-platform app; fast, native-feeling, offline-capable."],
   ];
-  let fy = 3.85;
+  let fy = 3.82;
   facts.forEach(([t, d]) => {
     s.addShape(pptx.ShapeType.ellipse, { x: 0.62, y: fy + 0.08, w: 0.14, h: 0.14, fill: { color: C.green }, line: { type: "none" } });
     s.addText([{ text: t + "  ", options: { bold: true, color: C.text } }, { text: d, options: { color: C.mid } }],
       { x: 0.92, y: fy - 0.02, w: 4.7, h: 0.7, fontFace: FONT, fontSize: 12.5, lineSpacingMultiple: 1.05 });
-    fy += 0.82;
+    fy += 0.68;
   });
   // screenshot in framed card, taskbar masked
   const sx = 5.95, sy = 1.95, sw = 6.75, sh = sw * (768 / 1366);
@@ -186,10 +187,10 @@ const num = () => ++N;
   });
   const feats = [
     ["Params & Headers", "Toggleable key/value rows with descriptions; auto-adds a fresh row as you type."],
-    ["Auth helpers", "No-Auth, Bearer token, Basic, or API key in a header or the query string."],
-    ["Body modes", "JSON (validated + format wand), raw text, form URL-encoded, and GraphQL."],
-    ["{{variables}} everywhere", "Use scoped variables in URL, headers, params, body and auth fields."],
-    ["Pre / Post-run scripts", "Small JS that prepares values and validates the reply (snippets included)."],
+    ["Auth, incl. OAuth 2.0", "Bearer, Basic, API key — plus full OAuth 2.0 (Auth Code + PKCE & Client Credentials)."],
+    ["Body modes", "JSON (validated), raw text, form URL-encoded, multipart file uploads, and GraphQL."],
+    ["{{variables}} + autocomplete", "Type {{ for scope-colored suggestions; unknown names are flagged in red."],
+    ["Pre / Post-run scripts", "Real JS with syntax highlighting — prepares values and validates the reply."],
     ["Per-request settings", "Folder, timeout, follow-redirects, skip-TLS, and notes — saved per request."],
   ];
   const cw = 5.85, ch = 1.18, sx = 0.6, sy = 3.2, gx = 0.35, gy = 0.22;
@@ -246,7 +247,7 @@ const num = () => ++N;
     ["Ghost Mock Server", "Turns your recorded replies into a live local server with a hit-count dashboard.", C.indigo],
     ["Secret Guard", "Scans responses, headers & URLs for tokens, JWTs, AWS & private keys, passwords.", C.yellow],
     ["Orbit Score", "A 0–100 workspace health grade: reliability + schema stability + speed.", C.green],
-    ["Collection Runner", "Runs a whole collection in sequence; captured vars flow into later requests.", C.red],
+    ["Collection & Data Runner", "Run a whole collection — or data-driven iterations from a CSV/JSON file.", C.red],
   ];
   const cw = 3.86, ch = 1.95, sx = 0.6, sy = 2.45, gx = 0.27, gy = 0.27;
   cards.forEach((c, i) => {
@@ -364,6 +365,36 @@ const num = () => ++N;
   footer(s, num());
 }
 
+/* ============ OAUTH 2.0 (deep dive) ============ */
+{
+  const s = newSlide();
+  header(s, "Deep dive", "OAuth 2.0, built in", C.blue);
+  s.addText("Real OAuth 2.0 — not just a token box. Sign in with Authorization Code + PKCE, or fetch a service token with Client Credentials. One click gets a token, and it auto-refreshes on the next send when it expires.",
+    { x: 0.6, y: 2.05, w: 6.0, h: 1.9, fontFace: FONT, fontSize: 14, color: C.mid, lineSpacingMultiple: 1.3 });
+  const rows = [
+    ["Authorization Code + PKCE", "In-app browser login for user-facing APIs."],
+    ["Client Credentials", "Machine-to-machine tokens — no browser needed."],
+    ["Auto-refresh on send", "Expired tokens are renewed transparently."],
+    ["One-click token status", "See expiry; re-authorize or clear in a tap."],
+  ];
+  let ry = 4.05;
+  rows.forEach(([t, d]) => {
+    s.addShape(pptx.ShapeType.ellipse, { x: 0.62, y: ry + 0.07, w: 0.16, h: 0.16, fill: { color: C.blue }, line: { type: "none" } });
+    s.addText([{ text: t + "  —  ", options: { bold: true, color: C.text } }, { text: d, options: { color: C.mid } }],
+      { x: 0.95, y: ry - 0.06, w: 5.6, h: 0.5, fontFace: FONT, fontSize: 12.5, lineSpacingMultiple: 1.05 });
+    ry += 0.6;
+  });
+  // right: security callout
+  card(s, 7.1, 2.05, 5.6, 4.4, { fill: C.bg2 });
+  s.addText("🔒  Secrets never hit your disk in plain text", { x: 7.4, y: 2.3, w: 5.0, h: 0.7, fontFace: FONT, fontSize: 16, bold: true, color: C.green, lineSpacingMultiple: 1.1 });
+  s.addText("The client secret and access / refresh tokens are stored OS-encrypted (Windows DPAPI · macOS Keychain), keyed per request — never written to workspace.json.",
+    { x: 7.4, y: 3.15, w: 5.0, h: 1.3, fontFace: FONT, fontSize: 13, color: C.mid, lineSpacingMultiple: 1.25 });
+  s.addShape(pptx.ShapeType.line, { x: 7.4, y: 4.55, w: 5.0, h: 0, line: { color: C.border, width: 1 } });
+  s.addText("So Secret Guard and git export never see them. Security and convenience, together.",
+    { x: 7.4, y: 4.7, w: 5.0, h: 1.0, fontFace: FONT, fontSize: 13.5, color: C.text, lineSpacingMultiple: 1.25 });
+  footer(s, num());
+}
+
 /* ============ 12. VARIABLES & ENVIRONMENTS ============ */
 {
   const s = newSlide();
@@ -412,6 +443,35 @@ const num = () => ++N;
     { x: 0.9, y: 5.0, w: 11.5, h: 0.7, fontFace: FONT, fontSize: 13, color: C.mid, lineSpacingMultiple: 1.2 });
   s.addText("ot.setEnvVar(\"token\", ot.response.json.token);   //  also: setCollectionVar, setGlobalVar",
     { x: 0.9, y: 5.7, w: 11.5, h: 0.4, fontFace: FONT_M, fontSize: 12, color: C.blue });
+  footer(s, num());
+}
+
+/* ============ CLI / CI RUNNER ============ */
+{
+  const s = newSlide();
+  header(s, "Run it in CI", "The same tests — now headless", C.green);
+  s.addText("Drop Orbittest into your pipeline. The CLI runs a collection or folder outside the app, executing the very same pre/post-run scripts and assertions you wrote — one source of truth, in the app and in CI.",
+    { x: 0.6, y: 2.0, w: 12.1, h: 0.8, fontFace: FONT, fontSize: 14, color: C.mid, lineSpacingMultiple: 1.25 });
+  // command box
+  s.addShape(pptx.ShapeType.roundRect, { x: 0.6, y: 2.92, w: 12.1, h: 0.62, rectRadius: 0.08, fill: { color: C.inset }, line: { color: C.border, width: 1 } });
+  s.addText([{ text: "$ ", options: { color: C.green, bold: true } },
+    { text: "orbittest run workspace.json -c \"Smoke\" -r human,json,junit", options: { color: C.text } }],
+    { x: 0.9, y: 2.92, w: 11.6, h: 0.62, fontFace: FONT_M, fontSize: 14, valign: "middle" });
+  const cards = [
+    ["Three reporters", "Human console, JSON, and JUnit XML for GitHub / GitLab / Jenkins dashboards.", C.blue],
+    ["Build-gating exit codes", "0 = all passed · 1 = test failures · 2 = fatal — fails the pipeline when tests fail.", C.red],
+    ["Data-driven runs", "One iteration per row of a CSV / JSON file; filter by collection or folder.", C.yellow],
+    ["The same engine", "Variables, auth, scripts & assertions — identical behavior to the desktop app.", C.green],
+  ];
+  const cw = 5.85, ch = 1.4, sx = 0.6, sy = 3.82, gx = 0.35, gy = 0.22;
+  cards.forEach((c, i) => {
+    const x = sx + (i % 2) * (cw + gx);
+    const y = sy + Math.floor(i / 2) * (ch + gy);
+    card(s, x, y, cw, ch);
+    s.addShape(pptx.ShapeType.rect, { x, y, w: cw, h: 0.07, fill: { color: c[2] }, line: { type: "none" } });
+    s.addText(c[0], { x: x + 0.3, y: y + 0.2, w: cw - 0.6, h: 0.4, fontFace: FONT, fontSize: 15.5, bold: true, color: C.text });
+    s.addText(c[1], { x: x + 0.3, y: y + 0.62, w: cw - 0.6, h: 0.7, fontFace: FONT, fontSize: 12, color: C.mid, lineSpacingMultiple: 1.15 });
+  });
   footer(s, num());
 }
 
@@ -500,12 +560,13 @@ const num = () => ++N;
     [cap("Scan replies & headers for leaked secrets"), cross, checkG("✓")],
     [cap("Single workspace health score"), cross, checkG("✓")],
     [cap("Mock a server from your real responses"), mid("separate tool"), checkG("✓ built in")],
+    [cap("Run in CI with JUnit reports"), mid("separate tool (Newman)"), checkG("✓ built-in CLI")],
     [cap("Full local log of every send"), mid("limited"), checkG("✓")],
     [cap("Fully offline — no account, no cloud"), mid("sign-in / sync"), checkG("✓ local-first")],
   ];
   s.addTable(rows, {
-    x: 0.6, y: 2.15, w: 12.13, colW: [6.13, 3.0, 3.0],
-    rowH: 0.5, fontFace: FONT, fontSize: 13, color: C.text,
+    x: 0.6, y: 2.1, w: 12.13, colW: [6.13, 3.0, 3.0],
+    rowH: 0.45, fontFace: FONT, fontSize: 13, color: C.text,
     border: { type: "solid", color: C.border, pt: 1 },
     fill: { color: C.card }, valign: "middle", margin: [2, 8, 2, 8],
   });
