@@ -34,11 +34,15 @@ jobs:
 
       - name: Build & publish installer
         # electron-builder publishes to the GitHub Release for this tag.
+        # The installers go to the separate `orbittest-client-releases` repo (see the
+        # `publish` block in package.json), so the default GITHUB_TOKEN — scoped to THIS
+        # repo only — can't write there. RELEASE_TOKEN must be a PAT (classic: `repo`,
+        # or fine-grained: Contents: Read and write on orbittest-client-releases).
         # Signing is applied automatically when the relevant secrets are set
         # (CSC_LINK / CSC_KEY_PASSWORD, and APPLE_* for macOS notarization).
         run: npx electron-builder --publish always
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
