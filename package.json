@@ -28,6 +28,9 @@
   "build": {
     "appId": "com.orbittest.client",
     "productName": "Orbittest_Client",
+    "releaseInfo": {
+      "releaseNotesFile": "build/release-notes.md"
+    },
     "files": [
       "dist/**/*",
       "electron/**/*",
