@@ -2,10 +2,40 @@
 // headers and body. No I/O, no module state — extracted from main.cjs so the request
 // engine there stays focused on dispatch, timing and history.
 
+const crypto = require("node:crypto");
+
+// Built-in dynamic variables, generated fresh per send. Names mirror DYNAMIC_VARS in
+// src/lib/variable-scan.ts (autocomplete) and the preview generator in src/lib/codegen.ts.
+// A user-defined variable of the same name takes precedence over these.
+function dynamicValue(name) {
+  switch (name) {
+    case "$randomUUID":
+    case "$guid":
+      return crypto.randomUUID();
+    case "$timestamp":
+      return String(Math.floor(Date.now() / 1000));
+    case "$isoTimestamp":
+      return new Date().toISOString();
+    case "$randomInt":
+      return String(Math.floor(Math.random() * 1001));
+    case "$randomEmail":
+      return `user${Math.floor(Math.random() * 1e6)}@example.com`;
+    default:
+      return undefined;
+  }
+}
+
 function resolveVariables(value, environment) {
   if (!value) return "";
-  const variables = Object.fromEntries((environment?.variables || []).map((item) => [item.key, item.value]));
-  return String(value).replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, (_, key) => variables[key] ?? "");
+  // Skip disabled rows (unchecked in the editor) and blank keys so they never resolve.
+  const variables = Object.fromEntries(
+    (environment?.variables || []).filter((item) => item.enabled !== false && item.key).map((item) => [item.key, item.value])
+  );
+  return String(value).replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, (_, key) => {
+    if (Object.prototype.hasOwnProperty.call(variables, key)) return variables[key] ?? "";
+    const dynamic = dynamicValue(key);
+    return dynamic !== undefined ? dynamic : "";
+  });
 }
 
 function buildUrl(request, environment) {

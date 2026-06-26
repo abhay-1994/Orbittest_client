@@ -1,13 +1,18 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownAZ,
   ChevronDown,
   ChevronRight,
   Copy,
+  Download,
+  Cloud,
   ExternalLink,
+  FilePlus2,
   FolderClosed,
   FolderOpen,
+  GitBranch,
   Globe,
+  Link2,
   MoreHorizontal,
   Pencil,
   Play,
@@ -29,9 +34,12 @@ type Props = {
   onSelectRequest: (collectionId: string, request: ApiRequest) => void;
   onAddRequest: (collectionId: string) => void;
   onAddCollection: () => void;
+  onOpenCollectionFile: () => void;
+  onImportFrom: (kind: "url" | "github" | "git") => void;
   onRenameCollection: (collectionId: string, name: string) => void;
   onDeleteCollection: (collection: Collection) => void;
   onDuplicateCollection: (collection: Collection) => void;
+  onExportCollection: (collectionId: string) => void;
   onSortCollection: (collectionId: string) => void;
   onRenameRequest: (collectionId: string, requestId: string, name: string) => void;
   onDuplicateRequest: (collectionId: string, request: ApiRequest) => void;
@@ -65,7 +73,25 @@ export function Sidebar(props: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [menu, setMenu] = useState<{ collectionId: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ collectionId: string; requestId?: string; x: number; y: number } | null>(null);
+  const [addMenu, setAddMenu] = useState(false);
+  const addMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!addMenu) return;
+    const close = (e: MouseEvent) => {
+      if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) setAddMenu(false);
+    };
+    const onEsc = (e: KeyboardEvent) => e.key === "Escape" && setAddMenu(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [addMenu]);
+  // When the inline editor was opened — used to ignore a focus-steal blur on slow re-renders.
+  const renameOpenedAt = useRef(0);
 
   // Close the context menu on any outside click, another context-menu, or Escape.
   useEffect(() => {
@@ -102,6 +128,7 @@ export function Sidebar(props: Props) {
   const toggle = (key: string) => setCollapsed((prev) => ({ ...prev, [key]: !prev[key] }));
 
   function startRename(kind: Renaming["kind"], collectionId: string, id: string, currentName: string) {
+    renameOpenedAt.current = Date.now();
     setRenaming({ id, kind, collectionId });
     setRenameValue(currentName);
   }
@@ -126,7 +153,16 @@ export function Sidebar(props: Props) {
         onClick={(event) => event.stopPropagation()}
         onDoubleClick={(event) => event.stopPropagation()}
         onChange={(event) => setRenameValue(event.target.value)}
-        onBlur={commitRename}
+        onBlur={(event) => {
+          // A re-render from the click that opened this editor (collection toggle / request
+          // open) can momentarily pull focus away. Within that window, re-grab focus instead
+          // of committing and closing — otherwise the editor vanishes before you can type.
+          if (Date.now() - renameOpenedAt.current < 300) {
+            event.target.focus();
+            return;
+          }
+          commitRename();
+        }}
         onKeyDown={(event) => {
           if (event.key === "Enter") commitRename();
           if (event.key === "Escape") setRenaming(null);
@@ -142,6 +178,11 @@ export function Sidebar(props: Props) {
         key={request.id}
         className={`tree-request ${indent ? "indent" : ""} ${request.id === props.selectedRequestId ? "active" : ""}`}
         onClick={() => !isRenaming && props.onSelectRequest(collectionId, request)}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setMenu({ collectionId, requestId: request.id, x: event.clientX, y: event.clientY });
+        }}
       >
         <span className={`method-badge ${methodClass(request.method)}`}>{methodShort(request.method)}</span>
         {isRenaming ? (
@@ -200,10 +241,55 @@ export function Sidebar(props: Props) {
     <aside className="sidebar">
       <div className="sidebar-head">
         <span>Collections</span>
-        <div className="sidebar-head-actions">
-          <button className="icon-btn" onClick={props.onAddCollection} title="New collection">
+        <div className="sidebar-head-actions" ref={addMenuRef}>
+          <button className="icon-btn" onClick={() => setAddMenu((v) => !v)} title="Add collection">
             <Plus size={15} />
           </button>
+          {addMenu && (
+            <div className="add-menu" role="menu">
+              <button
+                onClick={() => {
+                  setAddMenu(false);
+                  props.onAddCollection();
+                }}
+              >
+                <FilePlus2 size={14} /> New collection
+              </button>
+              <button
+                onClick={() => {
+                  setAddMenu(false);
+                  props.onOpenCollectionFile();
+                }}
+              >
+                <FolderOpen size={14} /> Open from file…
+              </button>
+              <div className="add-menu-sep">Import from</div>
+              <button
+                onClick={() => {
+                  setAddMenu(false);
+                  props.onImportFrom("url");
+                }}
+              >
+                <Link2 size={14} /> URL
+              </button>
+              <button
+                onClick={() => {
+                  setAddMenu(false);
+                  props.onImportFrom("github");
+                }}
+              >
+                <Cloud size={14} /> GitHub
+              </button>
+              <button
+                onClick={() => {
+                  setAddMenu(false);
+                  props.onImportFrom("git");
+                }}
+              >
+                <GitBranch size={14} /> Git repository
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -319,26 +405,30 @@ export function Sidebar(props: Props) {
         </div>
         {ghost.running ? (
           <>
-            <div className="ghost-url">
+            <div className="ghost-url" title="Base URL — point your app or scripts here">
               <Globe size={12} />
-              {ghost.url}
+              <span className="ghost-url-text">{ghost.url}</span>
+              <button
+                className="ghost-copy"
+                title="Copy base URL"
+                onClick={() => ghost.url && void navigator.clipboard.writeText(ghost.url)}
+              >
+                <Copy size={11} />
+              </button>
             </div>
             <div className="ghost-meta">
-              {ghost.routes?.length || 0} endpoints · {ghost.responsesServed || 0} responses
+              {ghost.routes?.length || 0} endpoints · {ghost.responsesServed || 0} responses served
             </div>
             <button className="ghost-dashboard" onClick={props.onOpenGhostDashboard}>
-              Open Dashboard
+              Open Dashboard & Docs
               <ExternalLink size={12} />
             </button>
           </>
         ) : (
-          <div className="ghost-meta">Off — replays recorded responses as a local mock API.</div>
+          <div className="ghost-meta">
+            Off — serves your recorded responses as a live local mock API. Send a request first, then flip this on.
+          </div>
         )}
-      </div>
-
-      <div className="sidebar-foot" title={workspace.workspaceFile || workspace.workspacePath}>
-        <span>Workspace</span>
-        <small>{workspace.workspaceFile || workspace.workspacePath}</small>
       </div>
 
       {menu &&
@@ -350,10 +440,39 @@ export function Sidebar(props: Props) {
             setMenu(null);
             fn();
           };
+          // Keep the menu inside the viewport: clamp left, and flip/shift up when it would
+          // overflow the bottom (so the Delete item at the end is always reachable).
+          const estHeight = (menu.requestId ? 4 : 7) * 32 + 2 * 9 + 12;
+          const style = {
+            left: Math.min(menu.x, window.innerWidth - 210),
+            top: Math.max(8, Math.min(menu.y, window.innerHeight - estHeight - 8))
+          };
+          if (menu.requestId) {
+            const req = col.requests.find((r) => r.id === menu.requestId);
+            if (!req) return null;
+            return (
+              <div className="ctx-menu" style={style} onClick={(event) => event.stopPropagation()}>
+                <button className="ctx-item" onClick={act(() => props.onSelectRequest(col.id, req))}>
+                  <Play size={13} /> Open
+                </button>
+                <div className="ctx-sep" />
+                <button className="ctx-item" onClick={act(() => startRename("request", col.id, req.id, req.name))}>
+                  <Pencil size={13} /> Rename
+                </button>
+                <button className="ctx-item" onClick={act(() => props.onDuplicateRequest(col.id, req))}>
+                  <Copy size={13} /> Duplicate
+                </button>
+                <div className="ctx-sep" />
+                <button className="ctx-item danger" onClick={act(() => props.onDeleteRequest(col.id, req))}>
+                  <Trash2 size={13} /> Delete
+                </button>
+              </div>
+            );
+          }
           return (
             <div
               className="ctx-menu"
-              style={{ left: Math.min(menu.x, window.innerWidth - 210), top: menu.y }}
+              style={style}
               onClick={(event) => event.stopPropagation()}
             >
               <button className="ctx-item" onClick={act(() => props.onRunCollection(col.id))}>
@@ -368,6 +487,9 @@ export function Sidebar(props: Props) {
               </button>
               <button className="ctx-item" onClick={act(() => props.onDuplicateCollection(col))}>
                 <Copy size={13} /> Duplicate
+              </button>
+              <button className="ctx-item" onClick={act(() => props.onExportCollection(col.id))}>
+                <Download size={13} /> Export collection…
               </button>
               <button className="ctx-item" onClick={act(() => props.onSortCollection(col.id))}>
                 <ArrowDownAZ size={13} /> Sort requests A–Z

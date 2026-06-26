@@ -1,15 +1,138 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, FilePlus2, FolderOpen, Home, Search } from "lucide-react";
+import { Check, ChevronDown, Download, FilePlus2, FolderOpen, Home, Layers, Loader2, RefreshCw, Search, Settings, Sparkles } from "lucide-react";
+import type { UpdateStatus } from "../vite-env";
+
+type EnvOption = { id: string; name: string };
 
 type Props = {
   workspaceFile: string;
   defaultFile: string;
   recent: string[];
+  environments: EnvOption[];
+  activeEnvironmentId: string;
+  update: UpdateStatus | null;
+  onOpenUpdate: () => void;
+  onCheckUpdate: () => void;
+  onSelectEnvironment: (id: string) => void;
+  onManageEnvironments: () => void;
   onOpenPalette: () => void;
   onOpenWorkspaceFile: () => void;
   onNewWorkspace: () => void;
   onSwitchWorkspace: (file: string) => void;
 };
+
+/**
+ * Always-visible update control in the title bar (beside the environment switcher).
+ * Idle → "Check for updates"; while checking/downloading → progress; when a version is ready →
+ * "Update available" / "Restart to update" (opens the update dialog).
+ */
+function UpdateButton({ status, onCheck, onOpen }: { status: UpdateStatus | null; onCheck: () => void; onOpen: () => void }) {
+  const state = status?.state;
+  if (state === "checking") {
+    return (
+      <button className="update-chip checking no-drag" disabled title="Checking for updates…">
+        <Loader2 size={13} className="spin" />
+        <span>Checking…</span>
+      </button>
+    );
+  }
+  if (state === "available") {
+    return (
+      <button className="update-chip available no-drag" onClick={onOpen} title="A new version is available">
+        <Sparkles size={13} />
+        <span>Update available</span>
+      </button>
+    );
+  }
+  if (state === "downloading") {
+    return (
+      <button className="update-chip downloading no-drag" onClick={onOpen} title="Downloading update">
+        <Loader2 size={13} className="spin" />
+        <span>{status?.percent ?? 0}%</span>
+      </button>
+    );
+  }
+  if (state === "downloaded") {
+    return (
+      <button className="update-chip ready no-drag" onClick={onOpen} title="Update downloaded — restart to install">
+        <Download size={13} />
+        <span>Restart to update</span>
+      </button>
+    );
+  }
+  // null / "none" / "error" → manual check affordance
+  return (
+    <button className="update-chip check no-drag" onClick={onCheck} title="Check for updates">
+      <RefreshCw size={13} />
+      <span>Check for updates</span>
+    </button>
+  );
+}
+
+/** Always-visible active-environment dropdown in the title bar (top-right). */
+function EnvSwitcher({
+  environments,
+  activeEnvironmentId,
+  onSelect,
+  onManage
+}: {
+  environments: EnvOption[];
+  activeEnvironmentId: string;
+  onSelect: (id: string) => void;
+  onManage: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function onDown(event: MouseEvent) {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const active = environments.find((env) => env.id === activeEnvironmentId);
+
+  return (
+    <div className="env-switch-wrap no-drag" ref={ref}>
+      <button className="env-switch" title="Active environment" onClick={() => setOpen((value) => !value)}>
+        <Layers size={13} />
+        <span className="env-switch-label">{active ? active.name : "No Environment"}</span>
+        <ChevronDown size={13} />
+      </button>
+      {open && (
+        <div className="menu env-switch-menu">
+          <div className="menu-caption">Environment</div>
+          <button onClick={() => { setOpen(false); onSelect(""); }}>
+            {activeEnvironmentId ? <span className="menu-indent" /> : <Check size={13} />}
+            <span className="menu-grow">No Environment</span>
+          </button>
+          {environments.map((env) => (
+            <button key={env.id} onClick={() => { setOpen(false); onSelect(env.id); }}>
+              {env.id === activeEnvironmentId ? <Check size={13} /> : <span className="menu-indent" />}
+              <span className="menu-grow">{env.name}</span>
+            </button>
+          ))}
+          {!environments.length && <div className="menu-caption">No environments yet</div>}
+          <div className="menu-sep" />
+          <button onClick={() => { setOpen(false); onManage(); }}>
+            <Settings size={13} />
+            Manage variables &amp; environments…
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function workspaceLabel(file: string): string {
   const parts = file.split(/[\\/]/).filter(Boolean);
@@ -18,7 +141,22 @@ export function workspaceLabel(file: string): string {
   return name.replace(/\.json$/i, "");
 }
 
-export function TitleBar({ workspaceFile, defaultFile, recent, onOpenPalette, onOpenWorkspaceFile, onNewWorkspace, onSwitchWorkspace }: Props) {
+export function TitleBar({
+  workspaceFile,
+  defaultFile,
+  recent,
+  environments,
+  activeEnvironmentId,
+  update,
+  onOpenUpdate,
+  onCheckUpdate,
+  onSelectEnvironment,
+  onManageEnvironments,
+  onOpenPalette,
+  onOpenWorkspaceFile,
+  onNewWorkspace,
+  onSwitchWorkspace
+}: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
 
@@ -98,6 +236,13 @@ export function TitleBar({ workspaceFile, defaultFile, recent, onOpenPalette, on
         <kbd>Ctrl K</kbd>
       </button>
       <div className="titlebar-spacer" />
+      <UpdateButton status={update} onCheck={onCheckUpdate} onOpen={onOpenUpdate} />
+      <EnvSwitcher
+        environments={environments}
+        activeEnvironmentId={activeEnvironmentId}
+        onSelect={onSelectEnvironment}
+        onManage={onManageEnvironments}
+      />
     </header>
   );
 }

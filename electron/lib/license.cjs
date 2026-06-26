@@ -162,6 +162,10 @@ function capabilitiesFor(tier) {
     tier,
     report: pro,
     ghost: pro,
+    // Beacon is available on every tier, but free/limited sessions are time-boxed (see
+    // beaconSessionMs). Pro removes the limit. 0 = unlimited.
+    beacon: true,
+    beaconSessionMs: pro ? 0 : 30 * 60 * 1000,
     // A large finite cap rather than Infinity: it survives JSON/IPC (Infinity → null) intact,
     // so the renderer's "length >= cap" check behaves correctly for the pro tier.
     maxCollections: pro ? Number.MAX_SAFE_INTEGER : 3
@@ -256,9 +260,11 @@ function activate(token) {
     writeStore({ key: String(token).trim(), maxSeen: Date.now() });
     return { ok: true, state: getState() };
   }
+  // A key issued for another machine is reported as plainly "invalid" — we deliberately don't
+  // reveal that it is machine-locked (that detail only helps someone trying to share keys).
   const reasons = {
-    invalid: "This license key is not valid (wrong format or tampered).",
-    machine_mismatch: "This key is locked to a different computer.",
+    invalid: "This license key is not valid.",
+    machine_mismatch: "This license key is not valid.",
     expired: "This key has expired.",
     clock_tamper: "Your system clock looks wrong — fix the date and try again.",
     unlicensed: "No license key provided."

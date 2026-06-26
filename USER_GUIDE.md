@@ -57,13 +57,13 @@ The window has five main areas. Here's what each one is for:
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-1. **Activity bar** (far left, thin column of icons) — jumps between features: Collections, Environments, History, Flight Recorder, Ghost Server, Drift Radar, Secret Guard, Insights, Import/Export, Settings.
-2. **Sidebar** — your saved requests, grouped into collections and folders. The **Ghost Mock Server** card sits at the bottom.
+1. **Activity bar** (far left, thin column of icons) — jumps between features: Collections, Environments, History, Flight Recorder, Ghost Server, Drift Radar, **Beacon**, **Pulsar**, **Performance**, Secret Guard, Insights, Source Control, Settings. It shows icons only — **hover any icon to see its name** in a tooltip.
+2. **Sidebar** — your saved requests, grouped into collections and folders. The **+** at the top creates or imports collections; the **Ghost Mock Server** card sits at the bottom.
 3. **Center** — where you build a request (top) and read the response (bottom). Tabs let you have several requests open at once.
 4. **Insights panel** (right) — automatic health checks on your responses: Orbit Score, Drift Radar, Secret Guard, and the Flight Recorder.
 5. **Status bar** (bottom) — online/offline indicator and shortcut reminders.
 
-> **Tip:** Every divider between these areas can be dragged to resize. See [section 14](#14-resizing-the-layout).
+> **Tip:** Every divider between these areas can be dragged to resize. See [section 18](#18-resizing-the-layout). Zoom the whole UI with **Ctrl/Cmd + / − / 0**.
 
 ---
 
@@ -199,6 +199,28 @@ Pick the active environment from the **dropdown at the top of the Insights panel
 
 **Local variables** come from scripts: `ot.setVar("key", value)` in a Pre-Run script stages a value for that one send (see [section 9](#9-pre-run-and-post-run-scripts)). Scripts can also write to the other scopes with `ot.setEnvVar`, `ot.setCollectionVar`, and `ot.setGlobalVar`.
 
+### Secret variables
+
+In the Variables manager, click the **key icon** on any row to mark it **secret**. Its value is shown as `••••••` (click the eye to reveal), hidden from the autocomplete preview, and — importantly — **stripped from exports and Git pushes**, so credentials never leave your machine in a shared file.
+
+### Dynamic variables
+
+Some variables are generated fresh every time you send — no need to define them:
+
+| Token | Becomes |
+| --- | --- |
+| `{{$randomUUID}}` / `{{$guid}}` | a new UUID v4 |
+| `{{$timestamp}}` | current Unix time (seconds) |
+| `{{$isoTimestamp}}` | current ISO-8601 timestamp |
+| `{{$randomInt}}` | a random integer (0–1000) |
+| `{{$randomEmail}}` | a random `user@example.com` |
+
+They appear in autocomplete (with a `$` badge) and a variable you define with the same name always wins.
+
+### Unresolved-variable warning
+
+If a request references a `{{name}}` that no scope defines, the editor shows an amber banner — *"N unresolved variables — sent as empty"* — listing them, so you catch a missing variable **before** sending rather than debugging an empty value afterward.
+
 ---
 
 ## 9. Pre-Run and Post-Run scripts
@@ -308,7 +330,7 @@ Open **Settings** from the bottom of the activity bar. It's a window with a left
   - **SSL certificate verification** — global on/off for verifying HTTPS certificates (a request's "Skip TLS verification" overrides it for that request).
   - **Disable cookies** — don't capture `Set-Cookie` headers.
   - **Response format detection** — **Auto** parses JSON-looking bodies; **JSON** always tries to parse as JSON.
-- **Themes** — pick a theme (Orbit Dark, Midnight, Slate, Graphite) and an accent color; changes apply instantly and persist.
+- **Themes** — pick a theme (Orbit Dark, Midnight, Slate, Graphite) and an accent color; changes apply instantly and persist. Also set the **UI scale** here to zoom the whole interface (or use **Ctrl/Cmd + / − / 0** anywhere in the app).
 - **Shortcuts** — the keyboard shortcuts reference.
 - **Data** — show the workspace file in your file manager, open the Variables manager, export/import, and clear history.
 - **Certificates** — TLS verification controls and notes.
@@ -319,17 +341,78 @@ Settings are global (they apply to every workspace) and are saved automatically.
 
 ---
 
-## 13. Importing and exporting
+## 13. Beacon — capture & inspect live traffic
 
-Find these in the **Import / Export** activity-bar icon and the **Tools** grid near the code panel:
+**Beacon** (the **Beacon** icon in the activity bar) is a built-in capturing proxy — like Charles or Fiddler, but inside Orbittest. It records the HTTP(S) traffic leaving your machine so you can see exactly what your apps send and receive.
 
-- **Import cURL** — paste a `curl ...` command (e.g. copied from your browser's dev tools) and Orbittest_Client turns it into a request.
-- **Import Postman** — open a Postman v2.1 collection `.json`; folders are preserved.
-- **Export Workspace** — save your whole workspace to a `.json` file to back up or share. (History is left out of exports.)
+1. Click **Start**. Beacon points your system proxy at itself automatically (and restores it when you stop — even if the app crashes).
+2. Use your browser/app as normal; every request appears in the live list with method, host, status, size, and timing.
+3. **Plain HTTP** is captured fully. For **HTTPS**, flip **Decrypt HTTPS** on (in the gear/settings drawer) and install Beacon's certificate once — then you see decrypted request/response bodies too. Decryption is opt-in and uses a certificate generated only on *your* machine.
+4. Switch to the **Dashboard** view for a live, APM-style **Service Health** page: throughput, error rate, latency percentiles (p50–p99), Apdex, a status donut, a service map, a honeycomb health grid, top hosts/endpoints, bandwidth, third-party calls, a compression/cache audit, and an **Exposed secrets** panel. Filter by time window or by a specific **site**, set alert thresholds, and **export a HAR** file.
+
+> Free plans get a generous time-boxed Beacon session; Pro is unlimited. Beacon never sends your traffic anywhere — it all stays local.
 
 ---
 
-## 14. Workspaces (switching projects)
+## 14. Pulsar — scheduled monitoring
+
+**Pulsar** (the **Pulsar** icon) turns a collection into a **scheduled monitor** — a local alternative to cloud uptime/API monitors.
+
+1. Click **New Pulsar**, pick a **collection** (and optionally a folder), an **environment**, and a **schedule** (every 1 min … daily).
+2. Choose **alerts**: on failure, on error-rate or p95-latency thresholds, on **response schema drift** (the API's shape changed), or on a **secret leaking** into a response. Send alerts to a **desktop notification** and/or a **Slack-compatible webhook**, and debounce with "alert only after N consecutive failures".
+3. Optionally set an **SLO** (e.g. 99% uptime over 24h) to track error-budget burn, attach a **data file** to run once per row, or set a per-monitor timeout / skip-TLS / stop-on-failure.
+4. Enable it. While Orbittest is open it runs on schedule; each run feeds a dashboard with **uptime, test pass-rate, error rate, p95**, and a run history. Click any run for a full **request breakdown** (All / Passed / Failed / Errors / Console Log).
+5. **Always-on:** to keep monitoring even when the app is closed, the built-in **CLI** can run a monitor headlessly — `orbittest pulsar schedule <id> --workspace <file>` prints the exact OS command (Task Scheduler / cron) to register it.
+
+**Managing a monitor:** hover any monitor in the left list and click its **⋮** menu for quick **Edit**, **Pause / Enable**, and **Delete** actions. Deleting always **asks you to confirm** first (it also clears that monitor's run history) so you can't remove one by accident.
+
+You can also **export a static status page** (self-contained HTML) from your monitors' history to host anywhere.
+
+---
+
+## 14b. Performance — monitor the app & your connection
+
+The **Performance** icon opens a live, Task-Manager-style dashboard. A category rail on the left lets you switch between four views, each with a small live graph:
+
+- **CPU** — how much processor the app is using over time, plus your CPU model, number of logical processors, base speed, and how long the app has been running.
+- **Memory** — the app's memory use over time, with your system's total and available memory.
+- **Network** — live **connection latency** ("ping") to a server: how long a round-trip takes. Lower is better. Pick a server with the one-click **Cloudflare** / **Google** buttons or type your own (e.g. `api.example.com`). A colored badge rates it **Excellent / Good / Fair / Poor**, or **Offline** if the server doesn't answer, alongside Average / Best / Worst and a dropped-checks percentage. Handy for spotting a flaky internet connection.
+- **Processes** — a list of every process the app is running (name, PID, CPU, memory).
+
+Nothing here leaves your machine; it's read-only diagnostics that update once a second.
+
+---
+
+## 15. Source Control — push your workspace to GitHub
+
+The **Source Control** icon opens a full Git panel that commits and pushes your workspace to a **GitHub** repository — no external Git client needed.
+
+1. In its **Settings** tab, set the **repository URL**, **branch**, your author name/email, and a **Personal Access Token** (stored OS-encrypted; never shown again).
+2. In **Changes**, you get real Git **staging**: stage/unstage individual files or all, write a commit message, then **Commit**, **Push**, or one-click **Commit & Push**. You can also push a **single collection** from the Collections tab.
+3. Click any changed file to see an inline **diff**; the **History** tab lists previous commits.
+
+Pushing fetches the remote first, so it works against repositories that already have commits (e.g. one created with a README). Secret variables are redacted before anything is pushed.
+
+---
+
+## 16. Importing and exporting
+
+Create or bring in collections from the **+** button at the top of the Collections sidebar:
+
+- **New collection** — start an empty collection.
+- **Open from file** — a Postman v2.1 or Orbittest collection `.json` (folders preserved).
+- **Import from URL** — fetch a collection JSON straight from a link.
+- **Import from GitHub / Git repository** — paste a repo URL (with an optional branch and token for private repos); Orbittest clones it and imports **every** collection it finds, including its **variables and environments** — works with both Postman and Orbittest exports.
+
+Other import/export tools live in the **Tools** grid (and **Settings → Data**):
+
+- **Import cURL** — paste a `curl ...` command and turn it into a request.
+- **Export Workspace** — save your whole workspace to a `.json` file to back up or share (history is left out).
+- **Source Control** — push collections to GitHub (see [section 15](#15-source-control--push-your-workspace-to-github)).
+
+---
+
+## 17. Workspaces (switching projects)
 
 A **workspace** is one `.json` file holding all your collections, environments, and history. By default it lives at `Documents/Orbittest/workspace.json`.
 
@@ -343,7 +426,7 @@ Orbittest_Client remembers the last workspace you used and reopens it next launc
 
 ---
 
-## 15. Resizing the layout
+## 18. Resizing the layout
 
 Every section can be made bigger or smaller — hover the thin divider between two areas until the cursor changes, then **drag**:
 - Sidebar ↔ center
@@ -356,7 +439,7 @@ Your sizes are remembered between sessions. The code panel can also be collapsed
 
 ---
 
-## 16. Keyboard shortcuts
+## 19. Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -364,11 +447,12 @@ Your sizes are remembered between sessions. The code panel can also be collapsed
 | **Ctrl + S** | Save the current request |
 | **Ctrl + K** | Open the search / command palette |
 | **Ctrl + W** | Close the current tab |
+| **Ctrl + / − / 0** | Zoom the UI in / out / reset |
 | **Esc** | Close an open menu or dialog |
 
 ---
 
-## 17. Where your data lives
+## 20. Where your data lives
 
 - **Default workspace:** `Documents/Orbittest/workspace.json`
 - It's a plain JSON file written safely (so a crash mid-save won't corrupt it).
@@ -376,7 +460,7 @@ Your sizes are remembered between sessions. The code panel can also be collapsed
 
 ---
 
-## 18. Troubleshooting
+## 21. Troubleshooting
 
 | Symptom | What it usually means / what to do |
 | --- | --- |
@@ -392,7 +476,7 @@ Your sizes are remembered between sessions. The code panel can also be collapsed
 
 ---
 
-## 19. A complete example, start to finish
+## 22. A complete example, start to finish
 
 Let's create a user, then verify it.
 

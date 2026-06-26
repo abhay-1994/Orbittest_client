@@ -11,6 +11,32 @@ function getAutoUpdater() {
   return require("electron-updater").autoUpdater;
 }
 
+// Normalise release notes into plain text. Providers hand back either a string (GitHub release
+// body) or an array of { version, note }; we never render it as HTML, so a string is enough.
+function normalizeNotes(notes) {
+  if (!notes) return undefined;
+  if (typeof notes === "string") return notes.replace(/<[^>]+>/g, "").trim() || undefined;
+  if (Array.isArray(notes)) {
+    return (
+      notes
+        .map((entry) => (typeof entry === "string" ? entry : `${entry.version ? `${entry.version}\n` : ""}${entry.note || ""}`))
+        .join("\n\n")
+        .replace(/<[^>]+>/g, "")
+        .trim() || undefined
+    );
+  }
+  return undefined;
+}
+
+function releaseMeta(info) {
+  return {
+    version: info && info.version,
+    releaseName: info && info.releaseName ? String(info.releaseName) : undefined,
+    releaseDate: info && info.releaseDate ? String(info.releaseDate) : undefined,
+    releaseNotes: normalizeNotes(info && info.releaseNotes)
+  };
+}
+
 /**
  * Wires electron-updater to the renderer: forwards lifecycle events on the "update:status"
  * channel and kicks off one background check shortly after launch. Safe to call always;
@@ -29,10 +55,10 @@ function initAutoUpdater(app, getWindow, isDev) {
   };
 
   autoUpdater.on("checking-for-update", () => send({ state: "checking" }));
-  autoUpdater.on("update-available", (info) => send({ state: "available", version: info.version }));
+  autoUpdater.on("update-available", (info) => send({ state: "available", ...releaseMeta(info) }));
   autoUpdater.on("update-not-available", () => send({ state: "none" }));
   autoUpdater.on("download-progress", (p) => send({ state: "downloading", percent: Math.round(p.percent) }));
-  autoUpdater.on("update-downloaded", (info) => send({ state: "downloaded", version: info.version }));
+  autoUpdater.on("update-downloaded", (info) => send({ state: "downloaded", ...releaseMeta(info) }));
   autoUpdater.on("error", (err) => send({ state: "error", message: err && err.message ? err.message : String(err) }));
 
   setTimeout(() => {

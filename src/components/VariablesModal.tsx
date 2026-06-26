@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Globe, Layers, Plus, Satellite, Trash2, X } from "lucide-react";
+import { Download, Globe, Layers, Plus, Satellite, Trash2, X } from "lucide-react";
 import type { Collection, Environment, KeyValueRow, Workspace } from "../vite-env";
 import { KVEditor } from "./RequestEditor";
 import { id } from "../lib/model";
@@ -18,9 +18,10 @@ type Props = {
   initialTab?: Tab;
   onClose: () => void;
   onSave: (payload: SavePayload) => void;
+  notify: (message: string, kind?: "success" | "error" | "info") => void;
 };
 
-export function VariablesModal({ workspace, initialTab = "environments", onClose, onSave }: Props) {
+export function VariablesModal({ workspace, initialTab = "environments", onClose, onSave, notify }: Props) {
   const [tab, setTab] = useState<Tab>(initialTab);
 
   const [globals, setGlobals] = useState<KeyValueRow[]>(() => structuredClone(workspace.globals || []));
@@ -62,6 +63,24 @@ export function VariablesModal({ workspace, initialTab = "environments", onClose
     onSave({ globals, environments, activeEnvironmentId: activeId || environments[0]?.id || "", collections });
   }
 
+  async function exportCurrent() {
+    let payload: { kind: "globals" | "environment" | "collection"; name?: string; variables: KeyValueRow[] };
+    if (tab === "globals") {
+      payload = { kind: "globals", variables: globals };
+    } else if (tab === "environments") {
+      if (!selectedEnv) return;
+      payload = { kind: "environment", name: selectedEnv.name, variables: selectedEnv.variables };
+    } else {
+      if (!selectedCol) return;
+      payload = { kind: "collection", name: selectedCol.name, variables: selectedCol.variables || [] };
+    }
+    const res = await window.orbit.io.exportVariables(payload);
+    if (res.ok) notify(`Exported ${res.count} variable${res.count === 1 ? "" : "s"} to a file.`, "success");
+    else if (!res.canceled) notify(res.error || "Export failed.", "error");
+  }
+
+  const exportLabel = tab === "globals" ? "Export globals" : tab === "environments" ? "Export environment" : "Export collection vars";
+
   const tabs: Array<{ id: Tab; label: string; icon: React.ReactNode }> = [
     { id: "globals", label: "Globals", icon: <Globe size={14} /> },
     { id: "environments", label: "Environments", icon: <Layers size={14} /> },
@@ -73,9 +92,14 @@ export function VariablesModal({ workspace, initialTab = "environments", onClose
       <div className="modal vars-modal">
         <header>
           <strong>Variables</strong>
-          <button className="icon-btn" onClick={onClose} title="Close">
-            <X size={16} />
-          </button>
+          <div className="vars-head-actions">
+            <button className="secondary sm" onClick={exportCurrent} title={`${exportLabel} to a JSON file (secret values are stripped)`}>
+              <Download size={13} /> {exportLabel}
+            </button>
+            <button className="icon-btn" onClick={onClose} title="Close">
+              <X size={16} />
+            </button>
+          </div>
         </header>
 
         <div className="vars-tabs">

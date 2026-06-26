@@ -1,12 +1,14 @@
 import React, { useMemo, useRef, useState } from "react";
-import { PanelLeftClose, PanelLeftOpen, Plus, Trash2, WandSparkles } from "lucide-react";
+import { Eye, EyeOff, KeyRound, PanelLeftClose, PanelLeftOpen, Plus, Search, Trash2, WandSparkles } from "lucide-react";
 import type { ApiRequest, AuthType, BodyType, Environment, KeyValueRow, MultipartRow, OAuth2Config } from "../vite-env";
 import { emptyRow, id } from "../lib/model";
 import { SNIPPETS } from "../lib/snippets";
 import { VariableField } from "./VariableField";
 import { OAuth2Editor } from "./OAuth2Editor";
 import { CodeEditor } from "./CodeEditor";
-import type { VarInfo } from "../lib/variable-scan";
+import { unresolvedNames, type VarInfo } from "../lib/variable-scan";
+import { requestText } from "../lib/collection-vars";
+import { AlertTriangle } from "lucide-react";
 
 export type RequestSection = "params" | "headers" | "auth" | "body" | "prerequest" | "tests" | "settings";
 
@@ -24,9 +26,11 @@ export function KVEditor({
   keyPlaceholder?: string;
   valuePlaceholder?: string;
 }) {
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
   const update = (rowId: string, patch: Partial<KeyValueRow>) => {
     onChange(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
   };
+  const toggleReveal = (rowId: string) => setRevealed((prev) => ({ ...prev, [rowId]: !prev[rowId] }));
   return (
     <div className="kv-editor">
       {title && (
@@ -37,21 +41,50 @@ export function KVEditor({
           </button>
         </div>
       )}
-      {rows.map((row) => (
-        <div className="kv-row" key={row.id}>
-          <input
-            type="checkbox"
-            checked={row.enabled !== false}
-            onChange={(event) => update(row.id, { enabled: event.target.checked })}
-            title="Enabled"
-          />
-          <input value={row.key} onChange={(event) => update(row.id, { key: event.target.value })} placeholder={keyPlaceholder} spellCheck={false} />
-          <input value={row.value} onChange={(event) => update(row.id, { value: event.target.value })} placeholder={valuePlaceholder} spellCheck={false} />
-          <button className="icon-btn danger" title="Remove row" onClick={() => onChange(rows.filter((item) => item.id !== row.id))}>
-            <Trash2 size={13} />
-          </button>
-        </div>
-      ))}
+      {rows.map((row) => {
+        const masked = Boolean(row.secret) && !revealed[row.id];
+        return (
+          <div className="kv-row" key={row.id}>
+            <input
+              type="checkbox"
+              checked={row.enabled !== false}
+              onChange={(event) => update(row.id, { enabled: event.target.checked })}
+              title="Enabled"
+            />
+            <input value={row.key} onChange={(event) => update(row.id, { key: event.target.value })} placeholder={keyPlaceholder} spellCheck={false} />
+            <div className="kv-value">
+              <input
+                type={masked ? "password" : "text"}
+                value={row.value}
+                onChange={(event) => update(row.id, { value: event.target.value })}
+                placeholder={valuePlaceholder}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              {row.secret && (
+                <button
+                  type="button"
+                  className="kv-reveal"
+                  title={masked ? "Reveal value" : "Hide value"}
+                  onClick={() => toggleReveal(row.id)}
+                >
+                  {masked ? <Eye size={13} /> : <EyeOff size={13} />}
+                </button>
+              )}
+            </div>
+            <button
+              className={`icon-btn ${row.secret ? "active" : ""}`}
+              title={row.secret ? "Secret — value is masked and stripped from exports" : "Mark as secret"}
+              onClick={() => update(row.id, { secret: !row.secret })}
+            >
+              <KeyRound size={13} />
+            </button>
+            <button className="icon-btn danger" title="Remove row" onClick={() => onChange(rows.filter((item) => item.id !== row.id))}>
+              <Trash2 size={13} />
+            </button>
+          </div>
+        );
+      })}
       {!title && (
         <button className="kv-add" onClick={() => onChange([...rows, emptyRow()])}>
           <Plus size={14} /> Add row
@@ -298,7 +331,31 @@ const SCRIPT_HINTS: Record<ScriptKind, string> = {
 function ScriptEditor({ kind, value, onChange }: { kind: ScriptKind; value: string; onChange: (next: string) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [railOpen, setRailOpen] = useState(true);
+  const [snippetFilter, setSnippetFilter] = useState("");
   const snippets = SNIPPETS[kind];
+
+  // Filter by label/description/category, then group by category preserving source order.
+  const groups = useMemo(() => {
+    const q = snippetFilter.trim().toLowerCase();
+    const matched = q
+      ? snippets.filter(
+          (s) =>
+            s.label.toLowerCase().includes(q) ||
+            s.description.toLowerCase().includes(q) ||
+            s.category.toLowerCase().includes(q)
+        )
+      : snippets;
+    const out: { category: string; items: typeof snippets }[] = [];
+    for (const snippet of matched) {
+      let group = out.find((g) => g.category === snippet.category);
+      if (!group) {
+        group = { category: snippet.category, items: [] };
+        out.push(group);
+      }
+      group.items.push(snippet);
+    }
+    return out;
+  }, [snippets, snippetFilter]);
 
   function insertSnippet(code: string) {
     const el = ref.current;
@@ -326,13 +383,33 @@ function ScriptEditor({ kind, value, onChange }: { kind: ScriptKind; value: stri
               <PanelLeftClose size={14} />
             </button>
           </div>
+          <label className="snippet-search">
+            <Search size={12} />
+            <input
+              value={snippetFilter}
+              onChange={(event) => setSnippetFilter(event.target.value)}
+              placeholder="Search snippets…"
+              spellCheck={false}
+            />
+          </label>
           <div className="snippet-list">
-            {snippets.map((snippet) => (
-              <button key={snippet.label} className="snippet-item" title={`${snippet.description}\n\n${snippet.code}`} onClick={() => insertSnippet(snippet.code)}>
-                <Plus size={12} />
-                <span>{snippet.label}</span>
-              </button>
+            {groups.map((group) => (
+              <div key={group.category} className="snippet-group">
+                <div className="snippet-cat">{group.category}</div>
+                {group.items.map((snippet) => (
+                  <button
+                    key={snippet.label}
+                    className="snippet-item"
+                    title={`${snippet.description}\n\n${snippet.code}`}
+                    onClick={() => insertSnippet(snippet.code)}
+                  >
+                    <Plus size={12} />
+                    <span>{snippet.label}</span>
+                  </button>
+                ))}
+              </div>
             ))}
+            {!groups.length && <div className="snippet-empty">No snippets match “{snippetFilter}”.</div>}
           </div>
         </div>
       ) : null}
@@ -379,6 +456,13 @@ export function RequestEditor({ draft, onChange, variables, environment }: Props
 
   const bodyIsInvalidJson = bodyType === "json" && draft.body.trim() !== "" && !isValidJson(draft.body);
 
+  // Variables referenced anywhere in this request that resolve to no scope — they'd silently
+  // expand to "" on send. Surfaced as a banner so it's caught before sending, not after.
+  const unresolved = useMemo(() => {
+    const known = new Map(variables.map((v) => [v.name, v]));
+    return unresolvedNames(requestText(draft), known);
+  }, [draft, variables]);
+
   function prettifyBody() {
     try {
       onChange({ ...draft, body: JSON.stringify(JSON.parse(draft.body), null, 2) });
@@ -408,6 +492,18 @@ export function RequestEditor({ draft, onChange, variables, environment }: Props
           </button>
         ))}
       </div>
+
+      {unresolved.length > 0 && (
+        <div className="req-unresolved" role="status">
+          <AlertTriangle size={13} />
+          <span>
+            {unresolved.length} unresolved variable{unresolved.length > 1 ? "s" : ""} — sent as empty:{" "}
+            {unresolved.map((name) => (
+              <code key={name}>{`{{${name}}}`}</code>
+            ))}
+          </span>
+        </div>
+      )}
 
       <div className="section-body">
         {section === "params" && (

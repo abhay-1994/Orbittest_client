@@ -475,6 +475,143 @@ const num = () => ++N;
   footer(s, num());
 }
 
+/* ============ NEW: BEACON — CAPTURE ============ */
+{
+  const s = newSlide();
+  header(s, "New · capture", "Beacon — see every request leave your machine", C.blue);
+  s.addText("A built-in capturing proxy (think Charles or Fiddler), inside Orbittest. Start it once and it routes your system traffic through itself, then records every HTTP(S) call — no separate tool, no data leaving your computer.",
+    { x: 0.6, y: 1.95, w: 12.1, h: 0.95, fontFace: FONT, fontSize: 13.5, color: C.mid, lineSpacingMultiple: 1.2 });
+  const items = [
+    ["One-click capture", "Flip Start — Beacon points the system proxy at itself and restores it on stop (even after a crash).", C.green],
+    ["HTTPS decryption", "Opt-in MITM via a root CA generated on your machine; the key is OS-encrypted and never shipped.", C.blue],
+    ["Pinning-safe by default", "Blind-tunnels unless you decrypt, with a per-host allowlist — won't break cert-pinned apps.", C.indigo],
+    ["Replay & export", "Turn a captured call back into a request, scan it with Secret Guard, or export the session as HAR.", C.yellow],
+  ];
+  const cw = 5.8, ch = 1.5, gy = 3.0;
+  items.forEach((it, i) => {
+    const x = 0.6 + (i % 2) * (cw + 0.35);
+    const y = gy + Math.floor(i / 2) * (ch + 0.3);
+    card(s, x, y, cw, ch);
+    s.addShape(pptx.ShapeType.rect, { x, y: y + 0.18, w: 0.06, h: ch - 0.36, fill: { color: it[2] }, line: { type: "none" } });
+    s.addText(it[0], { x: x + 0.35, y: y + 0.2, w: cw - 0.6, h: 0.4, fontFace: FONT, fontSize: 15.5, bold: true, color: C.text });
+    s.addText(it[1], { x: x + 0.35, y: y + 0.62, w: cw - 0.6, h: 0.8, fontFace: FONT, fontSize: 11.5, color: C.mid, lineSpacingMultiple: 1.12 });
+  });
+  s.addText("Capture HTTP fully, decrypt HTTPS when you choose — all on your machine.",
+    { x: 0.6, y: 6.55, w: 12.1, h: 0.4, fontFace: FONT, fontSize: 13, italic: true, color: C.green, align: "center" });
+  footer(s, num());
+}
+
+/* ============ NEW: BEACON — SERVICE HEALTH ============ */
+{
+  const s = newSlide();
+  header(s, "New · observe", "Service Health — an APM dashboard for any API", C.green);
+  s.addText("Beacon's captured traffic becomes a live, New-Relic-style dashboard — the golden signals and more, computed entirely on your machine.",
+    { x: 0.6, y: 1.95, w: 12.1, h: 0.7, fontFace: FONT, fontSize: 13.5, color: C.mid, lineSpacingMultiple: 1.2 });
+  // metric stat cards
+  const stats = [["1.2k", "Throughput", "req / min", C.green], ["0.4%", "Error rate", "golden signal", C.red], ["128 ms", "p95 latency", "p50 · p90 · p99", C.blue], ["0.98", "Apdex", "satisfaction", C.indigo]];
+  const sw = 2.92, sh = 1.5, ssx = 0.6, ssy = 2.75, sgx = 0.27;
+  stats.forEach((st, i) => {
+    const x = ssx + i * (sw + sgx);
+    card(s, x, ssy, sw, sh);
+    s.addText(st[0], { x: x + 0.1, y: ssy + 0.22, w: sw - 0.2, h: 0.6, fontFace: FONT, fontSize: 26, bold: true, color: st[3], align: "center" });
+    s.addText(st[1], { x: x + 0.1, y: ssy + 0.85, w: sw - 0.2, h: 0.35, fontFace: FONT, fontSize: 13, bold: true, color: C.text, align: "center" });
+    s.addText(st[2], { x: x + 0.1, y: ssy + 1.16, w: sw - 0.2, h: 0.3, fontFace: FONT, fontSize: 10.5, color: C.dim, align: "center" });
+  });
+  // panel pills
+  s.addText("Plus the panels that explain the numbers:", { x: 0.6, y: 4.55, w: 12, h: 0.35, fontFace: FONT, fontSize: 12.5, color: C.mid });
+  const pills = ["Service map", "Honeycomb health", "Status mix", "Latency histogram", "Top endpoints & hosts", "Exposed secrets", "Bandwidth", "Third-party split", "Compression & cache", "HAR export"];
+  let px = 0.6, py = 4.95; const ph = 0.5;
+  pills.forEach((p) => {
+    const w = 0.32 + p.length * 0.105;
+    if (px + w > 12.7) { px = 0.6; py += ph + 0.18; }
+    s.addShape(pptx.ShapeType.roundRect, { x: px, y: py, w, h: ph, rectRadius: 0.25, fill: { color: "0E1A30" }, line: { color: C.border, width: 1 } });
+    s.addText(p, { x: px, y: py, w, h: ph, fontFace: FONT, fontSize: 11.5, color: C.text, align: "center", valign: "middle" });
+    px += w + 0.18;
+  });
+  s.addText("APM without an agent — observability for APIs you don't even own.",
+    { x: 0.6, y: 6.55, w: 12.1, h: 0.4, fontFace: FONT, fontSize: 13, italic: true, color: C.green, align: "center" });
+  footer(s, num());
+}
+
+/* ============ NEW: PULSAR — SCHEDULED MONITORS ============ */
+{
+  const s = newSlide();
+  header(s, "New · monitor", "Pulsar — scheduled monitoring, on your machine", C.indigo);
+  s.addText("Turn any collection into a monitor that runs on a schedule and tracks uptime, latency and test pass-rate over time — a local alternative to cloud uptime monitors, with no per-run billing.",
+    { x: 0.6, y: 1.95, w: 12.1, h: 0.9, fontFace: FONT, fontSize: 13.5, color: C.mid, lineSpacingMultiple: 1.2 });
+  // left column: dashboard / what it tracks
+  card(s, 0.6, 3.0, 5.95, 3.35);
+  s.addText("WHAT IT TRACKS", { x: 0.9, y: 3.2, w: 5.4, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: C.indigo, charSpacing: 1 });
+  [
+    "Uptime, error rate, p95 latency & test pass-rate",
+    "Per-run drill-down: All / Passed / Failed / Errors / Console Log",
+    "SLO & error-budget tracking over a rolling window",
+    "Data-driven runs (one run per CSV/JSON row)",
+    "Exportable static status page (self-contained HTML)",
+  ].forEach((t, i) => {
+    s.addText("›", { x: 0.9, y: 3.62 + i * 0.52, w: 0.3, h: 0.4, fontFace: FONT, fontSize: 14, bold: true, color: C.indigo });
+    s.addText(t, { x: 1.2, y: 3.6 + i * 0.52, w: 5.2, h: 0.5, fontFace: FONT, fontSize: 12, color: C.mid, lineSpacingMultiple: 1.05, valign: "middle" });
+  });
+  // right column: alerts
+  card(s, 6.78, 3.0, 5.95, 3.35);
+  s.addText("ALERTS", { x: 7.08, y: 3.2, w: 5.4, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: C.green, charSpacing: 1 });
+  [
+    ["Failure & threshold", "error-rate / p95 breaches, with N-consecutive debounce", C.red],
+    ["Schema drift", "the API's response shape changed between runs", C.magenta],
+    ["Secret leak", "a credential appeared in a response (Secret Guard)", C.yellow],
+    ["Delivery", "desktop notifications + Slack-compatible webhooks", C.blue],
+  ].forEach((a, i) => {
+    const y = 3.62 + i * 0.62;
+    s.addShape(pptx.ShapeType.rect, { x: 7.08, y: y + 0.04, w: 0.05, h: 0.42, fill: { color: a[2] }, line: { type: "none" } });
+    s.addText([{ text: a[0] + "  ", options: { bold: true, color: C.text } }, { text: a[1], options: { color: C.mid } }],
+      { x: 7.25, y, w: 5.3, h: 0.55, fontFace: FONT, fontSize: 11.5, lineSpacingMultiple: 1.05, valign: "middle" });
+  });
+  s.addText("Runs while the app is open — or always-on via the CLI (Task Scheduler / cron).",
+    { x: 0.6, y: 6.55, w: 12.1, h: 0.4, fontFace: FONT, fontSize: 13, italic: true, color: C.indigo, align: "center" });
+  footer(s, num());
+}
+
+/* ============ NEW: SYNC & IMPORT ============ */
+{
+  const s = newSlide();
+  header(s, "New · sync & import", "Push to GitHub. Import from anywhere.", C.blue);
+  // Source control column
+  card(s, 0.6, 2.2, 5.95, 4.0);
+  s.addText("SOURCE CONTROL", { x: 0.9, y: 2.42, w: 5.4, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: C.blue, charSpacing: 1 });
+  s.addText("Commit & push your workspace to GitHub from inside the app — no external Git client.",
+    { x: 0.9, y: 2.78, w: 5.4, h: 0.7, fontFace: FONT, fontSize: 12, color: C.mid, lineSpacingMultiple: 1.15 });
+  [
+    "Real staging: stage / unstage / stage-all",
+    "Separate Commit & Push, or one-click Commit & Push",
+    "Per-collection push",
+    "Inline diffs + commit history",
+    "PAT stored OS-encrypted, never shown to the UI",
+    "Secret variables redacted before every push",
+  ].forEach((t, i) => {
+    s.addText("✓", { x: 0.9, y: 3.55 + i * 0.42, w: 0.3, h: 0.35, fontFace: FONT, fontSize: 12, bold: true, color: C.green });
+    s.addText(t, { x: 1.2, y: 3.55 + i * 0.42, w: 5.2, h: 0.35, fontFace: FONT, fontSize: 11.5, color: C.text, valign: "middle" });
+  });
+  // Import column
+  card(s, 6.78, 2.2, 5.95, 4.0);
+  s.addText("IMPORT FROM ANYWHERE", { x: 7.08, y: 2.42, w: 5.4, h: 0.3, fontFace: FONT, fontSize: 11, bold: true, color: C.green, charSpacing: 1 });
+  s.addText("The Collections “+” menu creates or imports collections from four sources:",
+    { x: 7.08, y: 2.78, w: 5.4, h: 0.7, fontFace: FONT, fontSize: 12, color: C.mid, lineSpacingMultiple: 1.15 });
+  [
+    ["File", "a Postman v2.1 or Orbittest collection .json"],
+    ["URL", "fetch a collection JSON straight from a link"],
+    ["GitHub", "clone a repo and import every collection it finds"],
+    ["Git repository", "any HTTPS repo, with branch + token for private"],
+  ].forEach((it, i) => {
+    const y = 3.55 + i * 0.62;
+    s.addShape(pptx.ShapeType.roundRect, { x: 7.08, y, w: 1.65, h: 0.46, rectRadius: 0.1, fill: { color: "0E1A30" }, line: { color: C.blue, width: 1 } });
+    s.addText(it[0], { x: 7.08, y, w: 1.65, h: 0.46, fontFace: FONT, fontSize: 11.5, bold: true, color: C.blue, align: "center", valign: "middle" });
+    s.addText(it[1], { x: 8.85, y, w: 3.7, h: 0.46, fontFace: FONT, fontSize: 11, color: C.mid, valign: "middle" });
+  });
+  s.addText("Postman & Orbittest formats — variables and environments come along.",
+    { x: 0.6, y: 6.5, w: 12.1, h: 0.4, fontFace: FONT, fontSize: 13, italic: true, color: C.blue, align: "center" });
+  footer(s, num());
+}
+
 /* ============ 14. INTEGRATE & SHARE ============ */
 {
   const s = newSlide();

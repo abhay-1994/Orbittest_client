@@ -262,6 +262,27 @@ export function SettingsModal(props: Props) {
                     />
                   ))}
                 </div>
+
+                <div className="set-group-title">UI scale</div>
+                <Row
+                  title="Interface zoom"
+                  desc="Scale the whole UI. Also adjustable with Ctrl/Cmd +, −, and 0 to reset."
+                  control={
+                    <select
+                      className="set-select"
+                      value={String(settings.uiScale ?? 1)}
+                      onChange={(event) => props.onUpdate({ uiScale: Number(event.target.value) })}
+                    >
+                      <option value="0.8">80%</option>
+                      <option value="0.85">85%</option>
+                      <option value="0.9">90%</option>
+                      <option value="0.95">95%</option>
+                      <option value="1">100%</option>
+                      <option value="1.1">110%</option>
+                      <option value="1.25">125%</option>
+                    </select>
+                  }
+                />
               </>
             )}
 
@@ -406,12 +427,6 @@ export function SettingsModal(props: Props) {
                 <div className="about-grid">
                   <span>Platform</span>
                   <code>{props.appInfo?.platform || "—"}</code>
-                  <span>Electron</span>
-                  <code>{props.appInfo?.electron || "—"}</code>
-                  <span>Chromium</span>
-                  <code>{props.appInfo?.chrome || "—"}</code>
-                  <span>Node</span>
-                  <code>{props.appInfo?.node || "—"}</code>
                 </div>
                 <a className="about-link" href="https://orbittest.dev" target="_blank" rel="noreferrer">
                   <Globe size={14} />
@@ -433,7 +448,7 @@ const TIER_LABEL: Record<string, string> = { pro: "Full (Pro)", limited: "Limite
 const STATUS_NOTE: Record<string, string> = {
   active: "Your license is active.",
   expired: "This key has expired — running on the free tier. Renew to restore full access.",
-  machine_mismatch: "This key was issued for a different computer.",
+  machine_mismatch: "The stored key is not valid.",
   invalid: "The stored key is not valid.",
   clock_tamper: "Your system clock looks wrong. Fix the date to restore your license.",
   unlicensed: "No license key activated. Core API testing is fully available on the free tier."
@@ -497,6 +512,11 @@ function LicensePane({
       <div className="lic-feats">
         <FeatureRow ok={isPro} label="HTML / JSON run report" />
         <FeatureRow ok={isPro} label="Ghost mock server" />
+        <FeatureRow
+          ok
+          label="Network capture (Beacon)"
+          note={isPro ? "unlimited" : `${Math.round(license.capabilities.beaconSessionMs / 60000)}-min sessions`}
+        />
         <FeatureRow ok label="Unlimited request sending & history" />
         <FeatureRow ok label="Data-driven runs (CSV / JSON)" />
         <FeatureRow ok={isPro} label={`Collections (${isPro ? "unlimited" : `up to ${license.capabilities.maxCollections}`})`} />
@@ -548,11 +568,12 @@ function LicensePane({
   );
 }
 
-function FeatureRow({ ok, label }: { ok: boolean; label: string }) {
+function FeatureRow({ ok, label, note }: { ok: boolean; label: string; note?: string }) {
   return (
     <div className={`lic-feat ${ok ? "on" : "off"}`}>
       {ok ? <Check size={15} /> : <KeyRound size={14} />}
       <span>{label}</span>
+      {note && <span className="lic-feat-note">{note}</span>}
       {!ok && <span className="lic-feat-tag">Full license</span>}
     </div>
   );

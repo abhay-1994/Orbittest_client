@@ -18,7 +18,8 @@ export function effectiveEnvironment(
     ...(workspace?.globals || []),
     ...(collection?.variables || []),
     ...(environment?.variables || [])
-  ];
+    // Disabled rows (unchecked in the editor) and blank keys never resolve.
+  ].filter((row) => row.enabled !== false && row.key);
   return {
     id: environment?.id || "env-effective",
     name: environment?.name || "No Environment",

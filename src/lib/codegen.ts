@@ -1,9 +1,32 @@
 import type { ApiRequest, Environment } from "../vite-env";
 
+// Preview-only generators for built-in dynamic variables. Mirror the send-path generators in
+// electron/lib/request-build.cjs — values here are illustrative (each eval produces a fresh one).
+function dynamicValue(name: string): string | undefined {
+  switch (name) {
+    case "$randomUUID":
+    case "$guid":
+      return typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "00000000-0000-4000-8000-000000000000";
+    case "$timestamp":
+      return String(Math.floor(Date.now() / 1000));
+    case "$isoTimestamp":
+      return new Date().toISOString();
+    case "$randomInt":
+      return String(Math.floor(Math.random() * 1001));
+    case "$randomEmail":
+      return `user${Math.floor(Math.random() * 1e6)}@example.com`;
+    default:
+      return undefined;
+  }
+}
+
 export function resolveVariables(value: string, environment: Environment | null | undefined): string {
   if (!value) return "";
   const variables = Object.fromEntries((environment?.variables || []).map((item) => [item.key, item.value]));
-  return String(value).replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, (_, key: string) => variables[key] ?? "");
+  return String(value).replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, (_, key: string) => {
+    if (Object.prototype.hasOwnProperty.call(variables, key)) return variables[key] ?? "";
+    return dynamicValue(key) ?? "";
+  });
 }
 
 export type MultipartField = { key: string; kind: "text" | "file"; value?: string; fileName?: string; filePath?: string };

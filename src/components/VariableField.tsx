@@ -197,7 +197,11 @@ export function VariableField({
                 {SCOPE_META[item.scope].initial}
               </span>
               <span className="vf-suggest-name">{item.name}</span>
-              {item.value && <span className="vf-suggest-val">{item.value}</span>}
+              {item.secret ? (
+                <span className="vf-suggest-val secret">••••••</span>
+              ) : (
+                item.value && <span className="vf-suggest-val">{item.value}</span>
+              )}
             </button>
           ))}
         </div>

@@ -47,21 +47,25 @@
 | 🚀 **Request workbench** | Full method/URL/params/headers/auth/body editor with GraphQL, form, and raw support. |
 | 🔑 **OAuth 2.0 auth** | Built-in **OAuth 2.0** token flow — request, store, and attach access tokens right from the auth editor. |
 | ✍️ **Syntax-highlighted editor** | A real **code editor** with JavaScript syntax highlighting for scripts and request bodies. |
-| 💡 **Variable autocomplete** | Live variable **scanning and autocomplete** — surfaces `{{variables}}` as you type. |
-| 🖱️ **Command-line runner** | New **CLI** to run collections and requests straight from the terminal — scriptable and CI-friendly. |
+| 💡 **Variables, leveled up** | `{{variable}}` autocomplete by scope, **secret variables** (masked + redacted from exports), **dynamic** values (`{{$randomUUID}}`, `{{$timestamp}}`…), and an unresolved-variable warning. |
+| 📡 **Beacon — capturing proxy** | A built-in **traffic-capture proxy** (Charles/Fiddler style): HTTP capture + opt-in **HTTPS decryption** via a per-machine CA, with one-click system-proxy handoff. |
+| 📊 **Beacon Service Health** | An **APM-style dashboard** over captured traffic — throughput, error rate, latency percentiles, Apdex, service map, honeycomb health, exposed-secrets, and **HAR export**. |
+| 🛰️ **Pulsar — scheduled monitors** | Run a collection on a **schedule** with uptime/latency/test dashboards, **schema-drift & secret-leak alerts**, SLOs, Slack/desktop notifications, and **always-on CLI** monitoring. |
+| 📈 **Performance monitor** | A **Task-Manager-style** live view — CPU, memory, per-process breakdown, and **network latency/ping** to any server with a plain-language health rating. |
+| 🔀 **Source Control (GitHub)** | **Commit & push** your workspace to GitHub from inside the app — real staging, history, diffs, and per-collection push (PAT stored OS-encrypted). |
+| 📥 **Import from anywhere** | Create, open, or **import collections from File, URL, GitHub, or any Git repository** — Postman and Orbittest formats, variables and environments included. |
+| 🖱️ **Command-line runner** | **CLI** to run collections, requests, and Pulsar monitors from the terminal — scriptable and CI-friendly. |
 | 🧠 **Insights rail** | A live **Orbit Score**, response timeline, and at-a-glance reliability — without leaving the response. |
 | 📡 **Contract Drift Radar** | Automatically diffs each response's **schema** against the last good one and flags breaking changes. |
 | 🛡️ **Secret Guard** | Scans responses, headers, and URLs for leaked tokens and credentials before you share them. |
 | 📊 **Data-driven runs** | Drive a collection from a **CSV / JSON** file, iterate rows, and expose them to scripts as `ot.data`. |
-| 📈 **Response Consistency Radar** | Groups iteration responses by shape and flags when an input changes the response structure. |
 | 📄 **Beautiful run reports** | Export a self-contained **HTML / JSON** report — headers, payloads, timings, logo, the lot. |
 | 👻 **Ghost mock server** | Replays your recorded responses as a local mock API in one click. |
 | 🖥️ **In-app Console** | Postman-style console: every request/response **plus** your script `console.log` output. |
 | 🧪 **Pre-request & test scripts** | Run JS assertions in a **network-isolated sandbox worker** (no DOM, no bridge, hard timeout). |
 | 🔐 **Offline licensing** | Ed25519-signed, **machine-locked** keys with tamper-proof storage — verified entirely offline. |
-| 🗂️ **Git-friendly workspace** | Local JSON workspace + one-file-per-collection export that diffs cleanly under version control. |
 | 🔁 **mTLS · proxy · cookies** | Client certificates, HTTP/HTTPS proxy, cookie control, and per-request TLS overrides. |
-| 🎨 **Themeable** | Multiple themes and accent colors. Local-first, no telemetry. |
+| 🎨 **Themeable + UI scale** | Multiple themes, accent colors, and an **adjustable UI scale** (zoom the whole app). Local-first, no telemetry. |
 
 <div align="center">
   <br/>
@@ -129,6 +133,9 @@ Orbittest_Client uses an **offline, machine-locked** license system. Keys are **
 | Request workbench, history, environments, variables | ✅ | ✅ |
 | Data-driven runs (CSV / JSON) | ✅ | ✅ |
 | In-app Console & schema drift | ✅ | ✅ |
+| Source Control (GitHub sync) & collection import | ✅ | ✅ |
+| Beacon capturing proxy + Service Health dashboard | ⏱️ time-boxed | ♾️ unlimited |
+| Pulsar scheduled monitors | ✅ | ✅ |
 | Collections | up to 3 | ♾️ unlimited |
 | HTML / JSON run reports | — | ✅ |
 | Ghost mock server | — | ✅ |

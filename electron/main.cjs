@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, screen, nativeImage, safeStorage } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog, screen, nativeImage, safeStorage, Notification } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
@@ -9,8 +9,13 @@ const { resolveVariables, buildUrl, headersFromRows, applyAuth, buildBody } = re
 const { maskSecrets, scanSecrets } = require("./lib/secrets.cjs");
 const { inferSchema, diffSchemas } = require("./lib/schema.cjs");
 const { startGhostServer, stopGhostServer, getGhostState } = require("./lib/ghost.cjs");
+const beacon = require("./lib/beacon.cjs");
+const beaconCa = require("./lib/beacon-ca.cjs");
+const pulsarStore = require("./lib/pulsar.cjs");
+const systemProxy = require("./lib/system-proxy.cjs");
 const { looksLikeWorkspace, migrateRequest, migrateWorkspace, createStarterWorkspace } = require("./lib/workspace-schema.cjs");
-const { importPostmanCollection, stableStringify, safeFileName } = require("./lib/import-export.cjs");
+const { importPostmanCollection, environmentFromPostman, collectionToV21, safeFileName, buildGitTree, redactSecretRows } = require("./lib/import-export.cjs");
+const git = require("./lib/git.cjs");
 const license = require("./lib/license.cjs");
 const oauth = require("./lib/oauth.cjs");
 
@@ -67,7 +72,8 @@ const DEFAULT_SETTINGS = {
   proxyUrl: "",
   clientCerts: [], // [{ id, host, certPath, keyPath, passphrase }]
   theme: "dark",
-  accent: "emerald"
+  accent: "emerald",
+  uiScale: 0.9 // zoom factor for the whole UI (1 = 100%)
 };
 let appSettings = { ...DEFAULT_SETTINGS };
 
@@ -198,7 +204,10 @@ function createWindow(state) {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      // The preload only uses contextBridge + ipcRenderer (both available in the sandbox), so we
+      // run the renderer in a true OS sandbox. This blocks Node access even if the renderer is
+      // ever compromised via an XSS-style bug.
+      sandbox: true
     }
   });
 
@@ -273,9 +282,47 @@ function createWindow(state) {
       }
     });
   }
+  // Only hand these schemes to the OS. Opening arbitrary schemes (file:, javascript:, custom
+  // protocol handlers, ...) externally is a known remote-code-execution vector, so anything else
+  // is silently dropped.
+  const SAFE_EXTERNAL_SCHEMES = new Set(["http:", "https:", "mailto:"]);
+  const openExternalSafely = (url) => {
+    try {
+      if (SAFE_EXTERNAL_SCHEMES.has(new URL(url).protocol)) shell.openExternal(url);
+    } catch {
+      /* not a parseable URL — ignore */
+    }
+  };
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openExternalSafely(url);
     return { action: "deny" };
+  });
+
+  // The top-level frame must never navigate away from the app shell. Allow only the app's own
+  // origin (Vite dev server in dev, the packaged file:// bundle in prod); route every external
+  // link to the OS browser instead of loading it in-app.
+  mainWindow.webContents.on("will-navigate", (event, navUrl) => {
+    const appOrigin = isDev ? "http://127.0.0.1:5173" : "file://";
+    if (navUrl.startsWith(appOrigin)) return;
+    event.preventDefault();
+    openExternalSafely(navUrl);
+  });
+
+  // Restore the saved UI zoom once the page is ready (zoom factor resets on each load).
+  mainWindow.webContents.on("did-finish-load", applyUiScale);
+  // Ctrl/Cmd +/-/0 adjust the whole-UI zoom and persist it.
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown" || !(input.control || input.meta)) return;
+    const current = Number(appSettings.uiScale) || 1;
+    let next = null;
+    if (input.key === "=" || input.key === "+") next = current + 0.05;
+    else if (input.key === "-") next = current - 0.05;
+    else if (input.key === "0") next = 1;
+    if (next != null) {
+      event.preventDefault();
+      void saveSettings({ uiScale: Math.max(0.6, Math.min(1.6, Math.round(next * 100) / 100)) });
+    }
   });
 
   if (isDev) {
@@ -306,10 +353,22 @@ async function loadSettings() {
   return appSettings;
 }
 
+// Apply the saved UI zoom factor to the whole window (fonts, spacing — everything scales).
+function applyUiScale() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      mainWindow.webContents.setZoomFactor(Number(appSettings.uiScale) || 1);
+    } catch {
+      /* window not ready yet */
+    }
+  }
+}
+
 async function saveSettings(next) {
   appSettings = { ...DEFAULT_SETTINGS, ...appSettings, ...(next || {}) };
   // Connection-affecting settings changed — drop cached dispatchers so the next send rebuilds.
   dispatcherCache.clear();
+  applyUiScale();
   const config = await readConfig();
   config.settings = appSettings;
   await writeConfig(config);
@@ -586,6 +645,104 @@ async function sendRequest(sendId, request, environment) {
 // Pure transforms (Postman import, stable stringify, safe file names) live in
 // ./lib/import-export.cjs; the dialog-driven file I/O stays here.
 
+// Turn one parsed JSON document into collection objects: Postman v2.1, a single Orbittest
+// collection, or a full Orbittest workspace export. Returns null when nothing recognizable.
+function collectionsFromJson(json) {
+  if (!json || typeof json !== "object") return null;
+  if (json.info && json.item) return [importPostmanCollection(json)];
+  if (Array.isArray(json.requests)) {
+    // An Orbittest collection file — keep ALL its fields (esp. `variables`), just remint the id
+    // and migrate requests. (Previously this dropped collection-scoped variables on import.)
+    return [{ ...json, id: crypto.randomUUID(), name: json.name || "Imported collection", requests: json.requests.map(migrateRequest) }];
+  }
+  if (Array.isArray(json.collections)) {
+    // Full workspace export: only real collections (those carrying a `requests` array). This
+    // skips the git export's `orbittest.json`, whose `collections` is just a {name,file} index
+    // — otherwise it would create an empty duplicate collection for every real one.
+    const real = json.collections.filter((col) => col && Array.isArray(col.requests));
+    if (!real.length) return null;
+    return real.map((col) => ({ ...col, id: crypto.randomUUID(), requests: col.requests.map(migrateRequest) }));
+  }
+  return null;
+}
+
+// Merge a workspace export's shared variable scopes so referenced {{vars}} still resolve after
+// import. Globals merge by key (existing wins); environments are added when the name is new.
+function mergeGlobals(workspace, rows) {
+  if (!Array.isArray(rows)) return;
+  workspace.globals = workspace.globals || [];
+  const have = new Set(workspace.globals.map((r) => r.key));
+  for (const row of rows) {
+    if (row && row.key && !have.has(row.key)) {
+      workspace.globals.push({ ...row, id: row.id || crypto.randomUUID() });
+      have.add(row.key);
+    }
+  }
+}
+function mergeEnvironments(workspace, envs) {
+  const added = [];
+  if (!Array.isArray(envs)) return added;
+  workspace.environments = workspace.environments || [];
+  const haveNames = new Set(workspace.environments.map((e) => e.name));
+  for (const env of envs) {
+    if (env && env.name && Array.isArray(env.variables) && !haveNames.has(env.name)) {
+      const next = { ...env, id: crypto.randomUUID() };
+      workspace.environments.push(next);
+      added.push(next);
+      haveNames.add(env.name);
+    }
+  }
+  return added;
+}
+
+// After importing environments, activate one if the workspace has no (valid) active environment —
+// so env-scoped {{vars}} from the import resolve instead of staying "No Environment" / empty.
+function autoActivateEnvironment(workspace, addedEnvs) {
+  if (!addedEnvs || !addedEnvs.length) return;
+  const activeValid = workspace.activeEnvironmentId && workspace.environments.some((e) => e.id === workspace.activeEnvironmentId);
+  if (!activeValid) workspace.activeEnvironmentId = addedEnvs[0].id;
+}
+
+// Orbittest-native variables file (our own format — no Postman). Used by Export/Import variables.
+function isVariablesDoc(json) {
+  return Boolean(json) && typeof json === "object" && json.orbittest === "variables" && Array.isArray(json.variables);
+}
+
+function buildVariablesDoc({ kind, name, variables }) {
+  const rows = redactSecretRows(variables || []) // secret values are stripped on export
+    .filter((r) => r && r.key)
+    .map((r) => ({ key: r.key, value: r.value ?? "", enabled: r.enabled !== false, ...(r.secret ? { secret: true } : {}) }));
+  return { orbittest: "variables", version: 1, kind, ...(name ? { name } : {}), exportedAt: new Date().toISOString(), variables: rows };
+}
+
+// Merge an imported variables file back into the workspace. Returns a summary, or null if not ours.
+function mergeVariablesDoc(workspace, json) {
+  if (!isVariablesDoc(json)) return null;
+  const rows = json.variables;
+  if (json.kind === "globals") {
+    mergeGlobals(workspace, rows);
+    return { kind: "globals", count: rows.length };
+  }
+  if (json.kind === "environment") {
+    const added = mergeEnvironments(workspace, [{ name: json.name || "Imported environment", variables: rows }]);
+    autoActivateEnvironment(workspace, added);
+    return { kind: "environment", name: json.name, count: rows.length };
+  }
+  if (json.kind === "collection") {
+    // Merge into a collection of the same name when one exists (collections aren't otherwise keyed).
+    const col = (workspace.collections || []).find((c) => c.name === json.name);
+    if (!col) return { kind: "collection", name: json.name, count: 0, noTarget: true };
+    col.variables = col.variables || [];
+    const have = new Set(col.variables.map((r) => r.key));
+    for (const r of rows) if (r && r.key && !have.has(r.key)) {
+      col.variables.push({ id: r.id || crypto.randomUUID(), key: r.key, value: r.value ?? "", enabled: r.enabled !== false, ...(r.secret ? { secret: true } : {}) });
+      have.add(r.key);
+    }
+    return { kind: "collection", name: json.name, count: rows.length };
+  }
+  return null;
+}
+
 async function importCollectionFromFile() {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: "Import collection",
@@ -594,31 +751,85 @@ async function importCollectionFromFile() {
   });
   if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
   try {
-    const raw = await fs.readFile(result.filePaths[0], "utf8");
-    const json = JSON.parse(raw);
-    let collection;
-    if (json.info && json.item) {
-      collection = importPostmanCollection(json);
-    } else if (json.requests && Array.isArray(json.requests)) {
-      collection = { id: crypto.randomUUID(), name: json.name || "Imported collection", requests: json.requests.map(migrateRequest) };
-    } else if (json.collections) {
-      // Full Orbittest_Client workspace export: merge all collections.
+    const json = JSON.parse(await fs.readFile(result.filePaths[0], "utf8"));
+    if (isVariablesDoc(json)) {
       const workspace = await ensureWorkspace();
-      for (const col of json.collections) {
-        workspace.collections.push({ ...col, id: crypto.randomUUID(), requests: (col.requests || []).map(migrateRequest) });
-      }
+      const summary = mergeVariablesDoc(workspace, json);
       await writeWorkspace(workspace);
-      return { ok: true, workspace };
-    } else {
-      return { ok: false, error: "Unrecognized file format. Expected a Postman v2.1 collection or an Orbittest_Client export." };
+      return { ok: true, workspace, variables: summary };
     }
+    const cols = collectionsFromJson(json);
+    if (!cols) return { ok: false, error: "Unrecognized file format. Expected an Orbittest collection, workspace, or variables export." };
     const workspace = await ensureWorkspace();
-    workspace.collections.push(collection);
+    workspace.collections.push(...cols);
+    mergeGlobals(workspace, json.globals);
+    autoActivateEnvironment(workspace, mergeEnvironments(workspace, json.environments));
     await writeWorkspace(workspace);
-    return { ok: true, workspace };
+    return { ok: true, workspace, count: cols.length };
   } catch (error) {
     return { ok: false, error: `Import failed: ${error.message}` };
   }
+}
+
+async function importCollectionFromUrl(url) {
+  if (!/^https?:\/\//i.test(String(url || ""))) return { ok: false, error: "Enter a valid http(s) URL." };
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return { ok: false, error: `Fetch failed: HTTP ${res.status}` };
+    const json = JSON.parse(await res.text());
+    if (isVariablesDoc(json)) {
+      const workspace = await ensureWorkspace();
+      const summary = mergeVariablesDoc(workspace, json);
+      await writeWorkspace(workspace);
+      return { ok: true, workspace, variables: summary };
+    }
+    const cols = collectionsFromJson(json);
+    const pmEnv = cols ? null : environmentFromPostman(json);
+    if (!cols && !pmEnv) return { ok: false, error: "That URL did not return a Postman v2.1 or Orbittest collection." };
+    const workspace = await ensureWorkspace();
+    if (cols) workspace.collections.push(...cols);
+    mergeGlobals(workspace, json.globals);
+    const added = [...mergeEnvironments(workspace, json.environments), ...mergeEnvironments(workspace, pmEnv ? [pmEnv] : [])];
+    autoActivateEnvironment(workspace, added);
+    await writeWorkspace(workspace);
+    return { ok: true, workspace, count: cols ? cols.length : 0 };
+  } catch (error) {
+    return { ok: false, error: `Import failed: ${error.message}` };
+  }
+}
+
+async function importCollectionFromGit(opts) {
+  const cloned = await git.cloneRepoJson(opts || {});
+  if (!cloned.ok) return cloned;
+  const collected = [];
+  let sharedEnvs = null;
+  let sharedGlobals = null;
+  const postmanEnvs = [];
+  for (const file of cloned.files) {
+    const base = file.name.split("/").pop();
+    // The Orbittest git export keeps shared variable scopes in these files — import them too so
+    // referenced {{env/global vars}} resolve (not just collection-scoped ones).
+    if (base === "environments.json" && Array.isArray(file.json)) sharedEnvs = file.json;
+    else if (base === "globals.json" && Array.isArray(file.json)) sharedGlobals = file.json;
+    else {
+      // A Postman environment export (*.postman_environment.json) — convert + import its vars.
+      const pmEnv = environmentFromPostman(file.json);
+      if (pmEnv) {
+        postmanEnvs.push(pmEnv);
+        continue;
+      }
+      const cols = collectionsFromJson(file.json);
+      if (cols) collected.push(...cols);
+    }
+  }
+  if (!collected.length) return { ok: false, error: "No Postman/Orbittest collection files were found in that repository." };
+  const workspace = await ensureWorkspace();
+  workspace.collections.push(...collected);
+  mergeGlobals(workspace, sharedGlobals);
+  const addedEnvs = [...mergeEnvironments(workspace, sharedEnvs), ...mergeEnvironments(workspace, postmanEnvs)];
+  autoActivateEnvironment(workspace, addedEnvs);
+  await writeWorkspace(workspace);
+  return { ok: true, workspace, count: collected.length };
 }
 
 async function exportWorkspaceToFile() {
@@ -638,6 +849,26 @@ async function exportWorkspaceToFile() {
   }
 }
 
+// Export a single collection as an interoperable v2.1 collection document, so it imports
+// cleanly back here or into other API tools.
+async function exportCollectionToFile(collectionId) {
+  const workspace = await ensureWorkspace();
+  const collection = (workspace.collections || []).find((item) => item.id === collectionId);
+  if (!collection) return { ok: false, error: "Collection not found." };
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Export collection",
+    defaultPath: path.join(app.getPath("documents"), `${safeFileName(collection.name)}.json`),
+    filters: [{ name: "JSON", extensions: ["json"] }]
+  });
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.writeFile(result.filePath, JSON.stringify(collectionToV21(collection), null, 2));
+    return { ok: true, path: result.filePath };
+  } catch (error) {
+    return { ok: false, error: `Export failed: ${error.message}` };
+  }
+}
+
 // Git-friendly export: a folder with one file per collection + shared env/globals,
 // stably ordered and history-free, so it diffs and merges cleanly under version control.
 async function exportWorkspaceGit() {
@@ -650,30 +881,11 @@ async function exportWorkspaceGit() {
   try {
     const workspace = await ensureWorkspace();
     const root = path.join(result.filePaths[0], "orbittest-workspace");
-    const collectionsDir = path.join(root, "collections");
-    await fs.mkdir(collectionsDir, { recursive: true });
-
-    const usedNames = new Map();
-    const index = [];
-    for (const collection of workspace.collections) {
-      let file = `${safeFileName(collection.name)}.json`;
-      const count = usedNames.get(file) || 0;
-      usedNames.set(file, count + 1);
-      if (count) file = file.replace(/\.json$/, `-${count + 1}.json`);
-      index.push({ name: collection.name, file: `collections/${file}` });
-      await fs.writeFile(path.join(collectionsDir, file), stableStringify(collection));
+    for (const { path: rel, content } of buildGitTree(workspace)) {
+      const target = path.join(root, rel);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, content);
     }
-
-    await fs.writeFile(path.join(root, "environments.json"), stableStringify(workspace.environments || []));
-    await fs.writeFile(path.join(root, "globals.json"), stableStringify(workspace.globals || []));
-    await fs.writeFile(
-      path.join(root, "orbittest.json"),
-      stableStringify({ version: workspace.version, activeEnvironmentId: workspace.activeEnvironmentId, collections: index })
-    );
-    await fs.writeFile(
-      path.join(root, "README.md"),
-      `# Orbittest workspace export\n\nGit-friendly export. Each collection is a file in \`collections/\`; environments and global variables are shared files. Request history is intentionally excluded.\n`
-    );
     return { ok: true, path: root };
   } catch (error) {
     return { ok: false, error: `Export failed: ${error.message}` };
@@ -723,6 +935,7 @@ ipcMain.handle("workspace:save", async (_, incoming) => {
   workspace.collections = incoming.collections || workspace.collections;
   workspace.environments = incoming.environments || workspace.environments;
   workspace.globals = incoming.globals || workspace.globals;
+  workspace.pulsars = incoming.pulsars ?? workspace.pulsars ?? [];
   workspace.activeEnvironmentId = incoming.activeEnvironmentId ?? workspace.activeEnvironmentId;
   await writeWorkspace(workspace);
   return workspace;
@@ -767,9 +980,27 @@ async function runAuthorize(requestId, rawConfig, environment) {
         webPreferences: { nodeIntegration: false, contextIsolation: true, partition: "persist:oauth" }
       });
 
+      // The configured callback URL, reduced to origin + path so we can match it exactly. A bare
+      // startsWith() would also match a hostile URL that merely *begins* with the callback string
+      // (e.g. https://cb.example.com.attacker.tld/...), so we compare the normalized form instead.
+      let expectedCallback = null;
+      try {
+        const u = new URL(cfg.redirectUri);
+        expectedCallback = u.origin + u.pathname;
+      } catch {
+        /* validated earlier; leave null */
+      }
+
       // Catch the redirect to our callback URL before the window tries to load it.
       const handle = (event, navUrl) => {
-        if (!navUrl || !navUrl.startsWith(cfg.redirectUri)) return;
+        let candidate = null;
+        try {
+          const u = new URL(navUrl);
+          candidate = u.origin + u.pathname;
+        } catch {
+          return;
+        }
+        if (!expectedCallback || candidate !== expectedCallback) return;
         event.preventDefault();
         try {
           const params = new URL(navUrl).searchParams;
@@ -830,9 +1061,219 @@ ipcMain.handle("ghost:openDashboard", async () => {
   if (ghost.running && ghost.url) await shell.openExternal(`${ghost.url}/__orbit__`);
 });
 
+// ---------- Beacon (capturing proxy) ----------
+// The proxy engine lives in ./lib/beacon.cjs; OS proxy handoff in ./lib/system-proxy.cjs.
+// We remember whether WE turned the system proxy on so stop()/quit only restores our own change.
+let beaconSystemProxyOn = false;
+
+// Free/limited tiers get time-boxed capture sessions; Pro is unlimited. The timer is enforced
+// here in the main process (authoritative) — the renderer can't extend it.
+let beaconSessionTimer = null;
+let beaconSessionEndsAt = 0; // epoch ms; 0 = no limit / not running
+let beaconExpired = false; // true once a session auto-ended, until the next start
+
+function beaconSessionMs() {
+  return Number(license.getState().capabilities.beaconSessionMs) || 0;
+}
+function beaconSessionInfo() {
+  return { sessionEndsAt: beaconSessionEndsAt, sessionMs: beaconSessionMs(), expired: beaconExpired };
+}
+function clearBeaconSessionTimer() {
+  if (beaconSessionTimer) clearTimeout(beaconSessionTimer);
+  beaconSessionTimer = null;
+  beaconSessionEndsAt = 0;
+}
+
+// Fired when a free session's clock runs out: stop capturing, restore the OS proxy, and WIPE the
+// captured records (the free tier doesn't get to keep them) — then tell the renderer.
+async function expireBeaconSession() {
+  clearBeaconSessionTimer();
+  if (beaconSystemProxyOn) {
+    await systemProxy.disable().catch(() => {});
+    beaconSystemProxyOn = false;
+  }
+  await beacon.stop();
+  beacon.clear();
+  beaconExpired = true;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("beacon:expired");
+}
+
+ipcMain.handle("beacon:start", async (_, options) => {
+  const state = await beacon.start(options);
+  if (!state.running) return { ...state, ...beaconSessionInfo() }; // port bind failed — don't touch the OS
+  let systemProxy_ = { ok: false, skipped: true };
+  if (options?.useSystemProxy !== false) {
+    systemProxy_ = await systemProxy.enable(state.port);
+    beaconSystemProxyOn = systemProxy_.ok;
+  }
+  // (Re)arm the session limit for this tier.
+  clearBeaconSessionTimer();
+  beaconExpired = false;
+  const limit = beaconSessionMs();
+  if (limit > 0) {
+    beaconSessionEndsAt = Date.now() + limit;
+    beaconSessionTimer = setTimeout(() => void expireBeaconSession(), limit);
+    beaconSessionTimer.unref?.(); // never keep the process alive just for this timer
+  }
+  return { ...state, systemProxy: systemProxy_, systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() };
+});
+
+ipcMain.handle("beacon:stop", async () => {
+  clearBeaconSessionTimer();
+  beaconExpired = false;
+  if (beaconSystemProxyOn) {
+    await systemProxy.disable();
+    beaconSystemProxyOn = false;
+  }
+  const state = await beacon.stop();
+  return { ...state, systemProxyOn: false, ...beaconSessionInfo() };
+});
+
+ipcMain.handle("beacon:status", async () => ({ ...beacon.getState(), systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() }));
+ipcMain.handle("beacon:list", async (_, sinceSeq) => ({ ...beacon.list(Number(sinceSeq) || 0), systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() }));
+ipcMain.handle("beacon:detail", async (_, id) => beacon.detail(String(id || "")));
+ipcMain.handle("beacon:clear", async () => beacon.clear());
+// Live setters return the full UI-facing state (engine state + proxy/session info) so the
+// renderer can replace its state object without losing the countdown / system-proxy fields.
+const withBeaconExtras = (state) => ({ ...state, systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() });
+ipcMain.handle("beacon:setDecrypt", async (_, on) => withBeaconExtras(await beacon.setDecrypt(Boolean(on))));
+ipcMain.handle("beacon:setVerifyUpstream", async (_, on) => withBeaconExtras(beacon.setVerifyUpstream(Boolean(on))));
+ipcMain.handle("beacon:setBodyCap", async (_, bytes) => withBeaconExtras(beacon.setBodyCap(bytes)));
+ipcMain.handle("beacon:setDecryptHosts", async (_, list) => withBeaconExtras(beacon.setDecryptHosts(list)));
+
+// Beacon CA — decryption trust anchor. The renderer only ever sees public status / the public
+// cert; the private key never crosses the bridge.
+ipcMain.handle("beacon:caStatus", async () => beaconCa.status());
+ipcMain.handle("beacon:caInstall", async () => beaconCa.install());
+ipcMain.handle("beacon:caRemove", async () => beaconCa.clear());
+ipcMain.handle("beacon:exportHar", async () => {
+  const har = beacon.toHar();
+  if (!har.log.entries.length) {
+    return { ok: false, error: "No HTTP or decrypted-HTTPS traffic has been captured to export yet." };
+  }
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Export captured traffic (HAR)",
+    defaultPath: path.join(app.getPath("documents"), `beacon-capture-${Date.now()}.har`),
+    filters: [{ name: "HTTP Archive", extensions: ["har", "json"] }]
+  });
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.writeFile(result.filePath, JSON.stringify(har, null, 2), "utf8");
+    return { ok: true, path: result.filePath, count: har.log.entries.length };
+  } catch (error) {
+    return { ok: false, error: `Could not export HAR: ${error.message}` };
+  }
+});
+
+ipcMain.handle("beacon:caExport", async () => {
+  if (!beaconCa.exists()) return { ok: false, error: "No Beacon certificate has been generated yet." };
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Export Beacon CA certificate",
+    defaultPath: path.join(app.getPath("documents"), "orbittest-beacon-ca.crt"),
+    filters: [{ name: "Certificate", extensions: ["crt", "pem"] }]
+  });
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.writeFile(result.filePath, beaconCa.getCertPem(), "utf8");
+    return { ok: true, path: result.filePath };
+  } catch (error) {
+    return { ok: false, error: `Could not export certificate: ${error.message}` };
+  }
+});
+
+// ---------- Pulsar (scheduled monitors) ----------
+// Scheduling runs in the renderer (Tier 1: while the app is open); the main process owns the
+// run-result store and native notifications. Definitions persist via the workspace (pulsars[]).
+ipcMain.handle("pulsar:append", async (_, pulsarId, run) => pulsarStore.append(String(pulsarId || ""), run || {}));
+ipcMain.handle("pulsar:history", async (_, pulsarId, limit) => pulsarStore.history(String(pulsarId || ""), limit));
+ipcMain.handle("pulsar:clear", async (_, pulsarId) => pulsarStore.clear(String(pulsarId || "")));
+ipcMain.handle("pulsar:notify", async (_, payload) => {
+  try {
+    if (Notification && Notification.isSupported()) {
+      const note = new Notification({
+        title: String(payload?.title || "Pulsar"),
+        body: String(payload?.body || ""),
+        icon: nativeImage.createFromPath(iconPath)
+      });
+      const pulsarId = payload && payload.pulsarId ? String(payload.pulsarId) : "";
+      // Clicking the notification brings the app forward and jumps to the failing monitor.
+      note.on("click", () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+        if (pulsarId) mainWindow.webContents.send("pulsar:focus", pulsarId);
+      });
+      note.show();
+    }
+  } catch {
+    /* notifications are best-effort */
+  }
+  return { ok: true };
+});
+// Outbound alert webhook (Slack-compatible: posts {text}). Best-effort, short timeout.
+ipcMain.handle("pulsar:webhook", async (_, url, text) => {
+  const target = String(url || "");
+  if (!/^https?:\/\//i.test(target)) return { ok: false, error: "Invalid webhook URL" };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const res = await fetch(target, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: String(text || "") }),
+      signal: controller.signal
+    }).finally(() => clearTimeout(timer));
+    return { ok: res.ok, status: res.status };
+  } catch (error) {
+    return { ok: false, error: error.message };
+  }
+});
+
 ipcMain.handle("io:exportWorkspace", async () => exportWorkspaceToFile());
+ipcMain.handle("io:exportCollection", async (_, collectionId) => exportCollectionToFile(collectionId));
 ipcMain.handle("io:exportGit", async () => exportWorkspaceGit());
+ipcMain.handle("io:exportVariables", async (_, payload) => {
+  const kind = payload && payload.kind;
+  if (!["globals", "environment", "collection"].includes(kind)) return { ok: false, error: "Unknown variable scope." };
+  const doc = buildVariablesDoc(payload);
+  const slug = String(payload.name || kind).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || kind;
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: "Export variables",
+    defaultPath: path.join(app.getPath("documents"), `orbittest-${slug}-variables.json`),
+    filters: [{ name: "JSON", extensions: ["json"] }]
+  });
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.writeFile(result.filePath, JSON.stringify(doc, null, 2));
+    return { ok: true, path: result.filePath, count: doc.variables.length };
+  } catch (error) {
+    return { ok: false, error: `Export failed: ${error.message}` };
+  }
+});
+
 ipcMain.handle("io:importCollection", async () => importCollectionFromFile());
+ipcMain.handle("io:importCollectionUrl", async (_, url) => importCollectionFromUrl(url));
+ipcMain.handle("io:importCollectionGit", async (_, opts) => importCollectionFromGit(opts));
+
+// Git / GitHub sync. status/commitAndPush snapshot the live workspace into the managed repo;
+// the PAT is held only in git.cjs's encrypted store and never crosses to the renderer.
+ipcMain.handle("git:status", async (_, config) => git.status(await ensureWorkspace(), config || {}));
+ipcMain.handle("git:stage", async (_, config, paths) => git.stage(await ensureWorkspace(), config || {}, paths));
+ipcMain.handle("git:unstage", async (_, config, paths) => git.unstage(await ensureWorkspace(), config || {}, paths));
+ipcMain.handle("git:stageAll", async (_, config) => git.stageAll(await ensureWorkspace(), config || {}));
+ipcMain.handle("git:unstageAll", async (_, config) => git.unstageAll(await ensureWorkspace(), config || {}));
+ipcMain.handle("git:commit", async (_, config) => git.commit(await ensureWorkspace(), config || {}));
+ipcMain.handle("git:push", async (_, config) => git.push(config || {}));
+ipcMain.handle("git:history", async (_, config) => git.history(config || {}));
+ipcMain.handle("git:diffFile", async (_, config, filepath) => git.diffFile(await ensureWorkspace(), config || {}, filepath));
+ipcMain.handle("git:commitAndPush", async (_, config) => git.commitAndPush(await ensureWorkspace(), config || {}));
+ipcMain.handle("git:commitAndPushCollection", async (_, config, collectionId, includeShared) =>
+  git.commitAndPushCollection(await ensureWorkspace(), config || {}, collectionId, includeShared)
+);
+ipcMain.handle("git:setToken", async (_, token) => git.setToken(token));
+ipcMain.handle("git:clearToken", async () => git.clearToken());
+ipcMain.handle("git:hasToken", async () => git.hasToken());
 
 // Data-driven runs: pick a CSV/JSON dataset (returns its text for parsing in the renderer),
 // and re-read it by path at run time so edits to the file are always picked up live.
@@ -910,9 +1351,6 @@ ipcMain.handle("window:setTitleBarOverlay", (_, overlay) => {
 ipcMain.handle("app:info", async () => ({
   name: app.getName(),
   version: app.getVersion(),
-  electron: process.versions.electron,
-  chrome: process.versions.chrome,
-  node: process.versions.node,
   platform: `${process.platform} ${process.arch}`,
   workspaceFile: currentWorkspaceFile
 }));
@@ -930,6 +1368,75 @@ ipcMain.handle("app:logo", () => {
     }
   }
   return logoDataUri;
+});
+// ---------- performance (Task-Manager-style live metrics) ----------
+// Human label for Chromium's process `type` values (Browser/Tab/GPU/Utility/…).
+function perfProcessLabel(metric) {
+  if (metric.name) return metric.name; // utility processes carry a descriptive name
+  const t = String(metric.type || "Unknown");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+// Combined "all processes" snapshot of the app's own resource use, plus host system info
+// and a per-process breakdown.
+ipcMain.handle("perf:metrics", () => {
+  const os = require("node:os");
+  const metrics = app.getAppMetrics();
+  // percentCPUUsage is a percentage out of 100 (can exceed 100 across cores); workingSetSize is KB.
+  const processes = metrics.map((m) => ({
+    pid: m.pid,
+    type: m.type,
+    label: perfProcessLabel(m),
+    cpu: m.cpu ? m.cpu.percentCPUUsage : 0,
+    memoryMB: m.memory ? m.memory.workingSetSize / 1024 : 0
+  }));
+  const cpus = os.cpus();
+  return {
+    ts: Date.now(),
+    cpu: processes.reduce((sum, p) => sum + p.cpu, 0),
+    memoryMB: processes.reduce((sum, p) => sum + p.memoryMB, 0),
+    processCount: processes.length,
+    processes,
+    system: {
+      cpuModel: cpus[0] ? cpus[0].model.trim() : "Unknown CPU",
+      cpuCores: cpus.length,
+      cpuSpeedGhz: cpus[0] ? cpus[0].speed / 1000 : 0,
+      totalMemMB: os.totalmem() / (1024 * 1024),
+      freeMemMB: os.freemem() / (1024 * 1024),
+      // process.uptime() is the main process's lifetime — i.e. how long the app has run.
+      appUptimeMs: process.uptime() * 1000
+    }
+  };
+});
+// TCP-connect latency to a host (a privilege-free stand-in for ICMP ping). Accepts
+// "host", "host:port", or a URL; defaults to port 443.
+ipcMain.handle("perf:ping", (_e, target) => {
+  const net = require("node:net");
+  let raw = String(target || "").trim();
+  try {
+    if (/^[a-z]+:\/\//i.test(raw)) raw = new URL(raw).host; // strip scheme/path if a URL was given
+  } catch {
+    /* not a URL — treat as host[:port] */
+  }
+  const m = raw.match(/^\[?([^\]]+)\]?(?::(\d+))?$/); // supports IPv6 in brackets
+  const host = m ? m[1] : raw;
+  const port = m && m[2] ? Number(m[2]) : 443;
+  if (!host) return Promise.resolve({ ok: false, error: "No host" });
+  return new Promise((resolve) => {
+    const socket = new net.Socket();
+    const start = process.hrtime.bigint();
+    let done = false;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      socket.destroy();
+      resolve(result);
+    };
+    socket.setTimeout(3000);
+    socket.once("connect", () => finish({ ok: true, latencyMs: Number(process.hrtime.bigint() - start) / 1e6 }));
+    socket.once("timeout", () => finish({ ok: false, error: "Timed out" }));
+    socket.once("error", (err) => finish({ ok: false, error: err.message }));
+    socket.connect(port, host);
+  });
 });
 ipcMain.handle("app:pickFile", async (_, title) => {
   const result = await dialog.showOpenDialog(mainWindow, {
@@ -955,6 +1462,19 @@ app.whenReady().then(async () => {
   // Wire the license engine to OS-encrypted storage and turn enforcement on.
   license.configure({ storePath: path.join(app.getPath("userData"), "orbit-license.dat"), safeStorage });
   oauth.configure({ storePath: path.join(app.getPath("userData"), "orbit-oauth.dat"), safeStorage });
+  git.configure({
+    storePath: path.join(app.getPath("userData"), "orbit-git.dat"),
+    repoDir: path.join(app.getPath("userData"), "git-repo"),
+    safeStorage
+  });
+  // Beacon's OS-proxy backup. Restore any snapshot left by a previous run that crashed while the
+  // system proxy was pointed at our (now-dead) port, so the user is never stuck without internet.
+  systemProxy.configure({ backupPath: path.join(app.getPath("userData"), "orbit-beacon-proxy.json") });
+  await systemProxy.restoreStaleOnStartup().catch(() => {});
+  // Beacon's HTTPS-decryption CA — the private key is stored OS-encrypted, never shipped.
+  beaconCa.configure({ storePath: path.join(app.getPath("userData"), "orbit-beacon-ca.dat"), safeStorage });
+  // Pulsar monitor run-results store (NDJSON, one file per monitor, outside the workspace).
+  pulsarStore.configure({ dir: path.join(app.getPath("userData"), "pulsar") });
   licenseReady = true;
   await restoreLastWorkspace();
   await loadSettings();
@@ -968,6 +1488,23 @@ app.on("window-all-closed", () => {
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
 });
-app.on("before-quit", () => {
+// Clean teardown on quit. If Beacon pointed the OS at our proxy, restore the user's settings
+// before exiting; the startup restore (restoreStaleOnStartup) is the guaranteed fallback if this
+// is interrupted. We defer the quit once to let the async restore complete.
+let teardownDone = false;
+app.on("before-quit", (event) => {
   void stopGhostServer();
+  clearBeaconSessionTimer();
+  void beacon.stop();
+  if (beaconSystemProxyOn && !teardownDone) {
+    event.preventDefault();
+    teardownDone = true;
+    systemProxy
+      .disable()
+      .catch(() => {})
+      .finally(() => {
+        beaconSystemProxyOn = false;
+        app.quit();
+      });
+  }
 });

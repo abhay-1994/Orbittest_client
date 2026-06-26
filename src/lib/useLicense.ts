@@ -12,7 +12,7 @@ export const FREE_LICENSE: LicenseState = {
   exp: null,
   licensed: false,
   machineId: "",
-  capabilities: { tier: "free", report: false, ghost: false, maxCollections: 3 }
+  capabilities: { tier: "free", report: false, ghost: false, beacon: true, beaconSessionMs: 30 * 60 * 1000, maxCollections: 3 }
 };
 
 /** Loads and manages the offline license state from the main process. */

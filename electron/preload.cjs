@@ -20,14 +20,69 @@ contextBridge.exposeInMainWorld("orbit", {
     status: () => ipcRenderer.invoke("ghost:status"),
     openDashboard: () => ipcRenderer.invoke("ghost:openDashboard")
   },
+  beacon: {
+    start: (options) => ipcRenderer.invoke("beacon:start", options),
+    stop: () => ipcRenderer.invoke("beacon:stop"),
+    status: () => ipcRenderer.invoke("beacon:status"),
+    list: (sinceSeq) => ipcRenderer.invoke("beacon:list", sinceSeq),
+    detail: (id) => ipcRenderer.invoke("beacon:detail", id),
+    clear: () => ipcRenderer.invoke("beacon:clear"),
+    setDecrypt: (on) => ipcRenderer.invoke("beacon:setDecrypt", on),
+    setVerifyUpstream: (on) => ipcRenderer.invoke("beacon:setVerifyUpstream", on),
+    setBodyCap: (bytes) => ipcRenderer.invoke("beacon:setBodyCap", bytes),
+    setDecryptHosts: (list) => ipcRenderer.invoke("beacon:setDecryptHosts", list),
+    caStatus: () => ipcRenderer.invoke("beacon:caStatus"),
+    caInstall: () => ipcRenderer.invoke("beacon:caInstall"),
+    caRemove: () => ipcRenderer.invoke("beacon:caRemove"),
+    caExport: () => ipcRenderer.invoke("beacon:caExport"),
+    exportHar: () => ipcRenderer.invoke("beacon:exportHar"),
+    onExpired: (callback) => {
+      const listener = () => callback();
+      ipcRenderer.on("beacon:expired", listener);
+      return () => ipcRenderer.removeListener("beacon:expired", listener);
+    }
+  },
+  pulsar: {
+    append: (pulsarId, run) => ipcRenderer.invoke("pulsar:append", pulsarId, run),
+    history: (pulsarId, limit) => ipcRenderer.invoke("pulsar:history", pulsarId, limit),
+    clear: (pulsarId) => ipcRenderer.invoke("pulsar:clear", pulsarId),
+    notify: (payload) => ipcRenderer.invoke("pulsar:notify", payload),
+    webhook: (url, text) => ipcRenderer.invoke("pulsar:webhook", url, text),
+    onFocus: (callback) => {
+      const listener = (_event, pulsarId) => callback(pulsarId);
+      ipcRenderer.on("pulsar:focus", listener);
+      return () => ipcRenderer.removeListener("pulsar:focus", listener);
+    }
+  },
   io: {
     exportWorkspace: () => ipcRenderer.invoke("io:exportWorkspace"),
+    exportVariables: (payload) => ipcRenderer.invoke("io:exportVariables", payload),
+    exportCollection: (collectionId) => ipcRenderer.invoke("io:exportCollection", collectionId),
     exportGit: () => ipcRenderer.invoke("io:exportGit"),
     importCollection: () => ipcRenderer.invoke("io:importCollection"),
+    importCollectionUrl: (url) => ipcRenderer.invoke("io:importCollectionUrl", url),
+    importCollectionGit: (opts) => ipcRenderer.invoke("io:importCollectionGit", opts),
     openReport: (html) => ipcRenderer.invoke("io:openReport", html),
     saveReport: (format, content) => ipcRenderer.invoke("io:saveReport", { format, content }),
     pickDataFile: () => ipcRenderer.invoke("io:pickDataFile"),
     readDataFile: (file) => ipcRenderer.invoke("io:readDataFile", file)
+  },
+  git: {
+    status: (config) => ipcRenderer.invoke("git:status", config),
+    stage: (config, paths) => ipcRenderer.invoke("git:stage", config, paths),
+    unstage: (config, paths) => ipcRenderer.invoke("git:unstage", config, paths),
+    stageAll: (config) => ipcRenderer.invoke("git:stageAll", config),
+    unstageAll: (config) => ipcRenderer.invoke("git:unstageAll", config),
+    commit: (config) => ipcRenderer.invoke("git:commit", config),
+    push: (config) => ipcRenderer.invoke("git:push", config),
+    commitAndPush: (config) => ipcRenderer.invoke("git:commitAndPush", config),
+    commitAndPushCollection: (config, collectionId, includeShared) =>
+      ipcRenderer.invoke("git:commitAndPushCollection", config, collectionId, includeShared),
+    history: (config) => ipcRenderer.invoke("git:history", config),
+    diffFile: (config, filepath) => ipcRenderer.invoke("git:diffFile", config, filepath),
+    setToken: (token) => ipcRenderer.invoke("git:setToken", token),
+    clearToken: () => ipcRenderer.invoke("git:clearToken"),
+    hasToken: () => ipcRenderer.invoke("git:hasToken")
   },
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
@@ -41,6 +96,10 @@ contextBridge.exposeInMainWorld("orbit", {
     openWorkspaceFolder: () => ipcRenderer.invoke("app:openWorkspaceFolder"),
     pickFile: (title) => ipcRenderer.invoke("app:pickFile", title),
     logo: () => ipcRenderer.invoke("app:logo")
+  },
+  perf: {
+    metrics: () => ipcRenderer.invoke("perf:metrics"),
+    ping: (target) => ipcRenderer.invoke("perf:ping", target)
   },
   license: {
     state: () => ipcRenderer.invoke("license:state"),

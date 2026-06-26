@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Loader2, MoreHorizontal, Save, Send, Settings, Square, X } from "lucide-react";
-import type { ApiRequest, AppInfo, Collection, GhostRoute, GhostState, HistoryItem, Workspace, WorkspaceInfo, WorkspaceSwitchResult } from "./vite-env";
+import type { ApiRequest, AppInfo, Collection, GhostRoute, GhostState, GitConfig, HistoryItem, Workspace, WorkspaceInfo, WorkspaceSwitchResult } from "./vite-env";
 import { ActivityBar, type ActivityItemId } from "./components/ActivityBar";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
@@ -18,7 +18,16 @@ import { RunnerModal, type RunnerEntry, type RunnerState } from "./components/Ru
 import { RunSetupModal, type RunSetupResult } from "./components/RunSetupModal";
 import type { DatasetRow } from "./lib/dataset";
 import { DriftReportModal } from "./components/DriftReportModal";
+import { GitPage } from "./components/GitPage";
+import { BeaconPage } from "./components/BeaconPage";
+import { PulsarPage } from "./components/PulsarPage";
+import { PerformancePage } from "./components/PerformancePage";
+import { usePulsar } from "./lib/usePulsar";
+import { UpdateModal } from "./components/UpdateModal";
+import { useUpdates } from "./lib/useUpdates";
+import type { BeaconDetail, Pulsar } from "./vite-env";
 import { CurlImportModal } from "./components/CurlImportModal";
+import { ImportCollectionModal, type ImportMode } from "./components/ImportCollectionModal";
 import { freshRequest, id, methodClass } from "./lib/model";
 import { resolveRequest } from "./lib/codegen";
 import { emptyWrites, flattenWrites, overlayEnvironment, runPreRequestScript, runTestScript, type ScopedWrites, type TestResult } from "./lib/tests";
@@ -63,6 +72,7 @@ export function App() {
   const [sendingRequestId, setSendingRequestId] = useState("");
   const [ghost, setGhost] = useState<GhostState>({ running: false, port: null });
   const [ghostBusy, setGhostBusy] = useState(false);
+  const [beaconRunning, setBeaconRunning] = useState(false);
   const [filter, setFilter] = useState("");
   const [activity, setActivity] = useState<ActivityItemId>("collections");
   const [insightsVisible, setInsightsVisible] = useState(true);
@@ -86,6 +96,62 @@ export function App() {
   const { license, activateLicense, deactivateLicense } = useLicense();
   const { entries: consoleEntries, pushLog, clearConsole } = useConsole();
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const { status: updateStatus, check: checkUpdate, install: installUpdate } = useUpdates();
+  const manualCheck = useRef(false);
+  // Tier-1 monitor scheduler — runs while the app is open, regardless of the active view.
+  const pulsarRuntime = usePulsar(workspace);
+  // Collection import (URL / GitHub / Git repo) modal.
+  const [importModal, setImportModal] = useState<ImportMode | null>(null);
+  const [hasGitToken, setHasGitToken] = useState(false);
+  useEffect(() => {
+    void window.orbit.git.hasToken().then(setHasGitToken);
+  }, [importModal]);
+  // Clicking a Pulsar desktop notification focuses the app and jumps to that monitor.
+  const [pulsarFocus, setPulsarFocus] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    return window.orbit.pulsar.onFocus((pulsarId) => {
+      setActivity("pulsar");
+      setPulsarFocus({ id: pulsarId, n: Date.now() });
+    });
+  }, []);
+  const [showUpdate, setShowUpdate] = useState(false);
+  const updateSeen = useRef("");
+
+  // Surface a new version once automatically (per version), then leave the title-bar button as the
+  // persistent affordance so the prompt never nags.
+  useEffect(() => {
+    if (!updateStatus) return;
+    if (updateStatus.state === "available" || updateStatus.state === "downloaded") {
+      const key = updateStatus.version || updateStatus.state;
+      if (updateSeen.current !== key) {
+        updateSeen.current = key;
+        setShowUpdate(true);
+      }
+    }
+    // Feedback for a manual "Check for updates" click (the async result arrives as a status event).
+    if (manualCheck.current) {
+      if (updateStatus.state === "none") {
+        notify("You're on the latest version.", "success");
+        manualCheck.current = false;
+      } else if (updateStatus.state === "downloaded" || updateStatus.state === "available") {
+        manualCheck.current = false; // the modal/button takes over from here
+      } else if (updateStatus.state === "error") {
+        notify(updateStatus.message || "Couldn't check for updates.", "error");
+        manualCheck.current = false;
+      }
+    }
+  }, [updateStatus, notify]);
+
+  // Title-bar "Check for updates" button: trigger a check; the streamed status drives the rest.
+  const handleCheckUpdate = useCallback(async () => {
+    manualCheck.current = true;
+    const result = await checkUpdate();
+    if (!result.ok) {
+      manualCheck.current = false;
+      if (result.reason === "unsupported") notify("Updates are only available in the installed app.", "info");
+      else notify(result.message || "Couldn't check for updates.", "error");
+    }
+  }, [checkUpdate, notify]);
 
   // ---------- bootstrap / workspace switching ----------
 
@@ -111,6 +177,7 @@ export function App() {
     window.orbit.workspace.load().then(applyWorkspace);
     window.orbit.workspace.info().then(setWsInfo);
     window.orbit.ghost.status().then(setGhost);
+    window.orbit.beacon.status().then((state) => setBeaconRunning(state.running));
     window.orbit.app.info().then(setAppInfo);
   }, [applyWorkspace]);
 
@@ -141,6 +208,13 @@ export function App() {
     const timer = window.setInterval(() => window.orbit.ghost.status().then(setGhost), 4000);
     return () => window.clearInterval(timer);
   }, [ghost.running]);
+
+  // Keep the Beacon activity-bar dot in sync while capturing.
+  useEffect(() => {
+    if (!beaconRunning) return;
+    const timer = window.setInterval(() => window.orbit.beacon.status().then((state) => setBeaconRunning(state.running)), 4000);
+    return () => window.clearInterval(timer);
+  }, [beaconRunning]);
 
   // ---------- derived state ----------
 
@@ -201,7 +275,7 @@ export function App() {
   // ---------- workspace persistence ----------
 
   const persist = useCallback(
-    async (parts: Partial<Pick<Workspace, "collections" | "environments" | "activeEnvironmentId" | "globals">>) => {
+    async (parts: Partial<Pick<Workspace, "collections" | "environments" | "activeEnvironmentId" | "globals" | "git" | "pulsars">>) => {
       if (!workspace) return null;
       const next = await window.orbit.workspace.save({ ...workspace, ...parts });
       setWorkspace(next);
@@ -768,6 +842,11 @@ export function App() {
     }
   }
 
+  function onCollectionsImported(next: Workspace, count: number) {
+    setWorkspace(next);
+    notify(`Imported ${count} collection${count === 1 ? "" : "s"}.`, "success");
+  }
+
   async function exportWorkspaceFile() {
     const result = await window.orbit.io.exportWorkspace();
     if (result.ok) notify(`Exported to ${result.path}`, "success");
@@ -779,6 +858,56 @@ export function App() {
     if (result.canceled) return;
     if (result.ok) notify(`Git-friendly export written to ${result.path}`, "success");
     else if (result.error) notify(result.error, "error");
+  }
+
+  async function exportCollection(collectionId: string) {
+    const result = await window.orbit.io.exportCollection(collectionId);
+    if (result.canceled) return;
+    if (result.ok) notify(`Collection exported to ${result.path}`, "success");
+    else if (result.error) notify(result.error, "error");
+  }
+
+  // ---------- source control ----------
+
+  function openGit() {
+    setActivity("source-control");
+  }
+
+  // Turn a Beacon-captured exchange into a draft request and open it in the editor.
+  async function replayCapture(detail: BeaconDetail) {
+    if (!workspace) return;
+    const request: ApiRequest = {
+      ...freshRequest(),
+      name: `${detail.method} ${detail.host}`,
+      method: detail.method,
+      url: detail.url,
+      headers: Object.entries(detail.reqHeaders || {})
+        .filter(([key]) => key.toLowerCase() !== "host" && key.toLowerCase() !== "content-length")
+        .map(([key, value]) => ({ id: id("hdr"), key, value, enabled: true })),
+      bodyType: detail.reqBody ? (detail.mime.includes("json") ? "json" : "text") : "none",
+      body: detail.reqBody || ""
+    };
+    const targetId = savedById.get(activeRequestId)?.collectionId || workspace.collections[0]?.id;
+    let collections = workspace.collections;
+    if (targetId) {
+      collections = collections.map((collection) =>
+        collection.id === targetId ? { ...collection, requests: [...collection.requests, request] } : collection
+      );
+    } else {
+      collections = [{ id: id("col"), name: "Captured", requests: [request] }];
+    }
+    await persist({ collections });
+    setActivity("collections");
+    openRequest(targetId || collections[0].id, request);
+    notify("Captured request opened in the editor.", "success");
+  }
+
+  function saveGitConfig(config: GitConfig) {
+    void persist({ git: config });
+  }
+
+  function savePulsars(pulsars: Pulsar[]) {
+    void persist({ pulsars });
   }
 
   async function clearHistory() {
@@ -812,9 +941,21 @@ export function App() {
   // ---------- activity bar ----------
 
   function onActivity(item: ActivityItemId) {
+    // Source Control, Beacon and Pulsar are full-page sections; everything else returns the
+    // center column to the request workspace.
+    if (item !== "source-control" && item !== "beacon" && item !== "pulsar" && item !== "performance")
+      setActivity("collections");
     switch (item) {
       case "collections":
-        setActivity("collections");
+        break;
+      case "beacon":
+        setActivity("beacon");
+        break;
+      case "pulsar":
+        setActivity("pulsar");
+        break;
+      case "performance":
+        setActivity("performance");
         break;
       case "environments":
         openVariables("environments");
@@ -829,15 +970,15 @@ export function App() {
       case "drift":
         setShowDriftReport(true);
         break;
+      case "source-control":
+        openGit();
+        break;
       case "secrets":
         setInsightsVisible(true);
         notify("Secret Guard findings live in the Insights panel →");
         break;
       case "insights":
         setInsightsVisible((value) => !value);
-        break;
-      case "import":
-        void importCollectionFile();
         break;
       case "settings":
         setShowSettings(true);
@@ -885,6 +1026,13 @@ export function App() {
         workspaceFile={wsInfo.file || workspace.workspaceFile || workspace.workspacePath}
         defaultFile={wsInfo.defaultFile}
         recent={wsInfo.recent}
+        environments={workspace.environments}
+        activeEnvironmentId={workspace.activeEnvironmentId || ""}
+        update={updateStatus}
+        onOpenUpdate={() => setShowUpdate(true)}
+        onCheckUpdate={() => void handleCheckUpdate()}
+        onSelectEnvironment={(envId) => void persist({ activeEnvironmentId: envId })}
+        onManageEnvironments={() => openVariables("environments")}
         onOpenPalette={() => setShowPalette(true)}
         onOpenWorkspaceFile={async () => handleWorkspaceSwitch(await window.orbit.workspace.openFile())}
         onNewWorkspace={async () => handleWorkspaceSwitch(await window.orbit.workspace.create())}
@@ -902,8 +1050,9 @@ export function App() {
           } as React.CSSProperties
         }
       >
-        <ActivityBar active={activity} ghostRunning={ghost.running} onSelect={onActivity} />
+        <ActivityBar active={activity} ghostRunning={ghost.running} beaconRunning={beaconRunning} onSelect={onActivity} />
 
+        {activity !== "source-control" && activity !== "beacon" && activity !== "pulsar" && activity !== "performance" && (
         <Sidebar
           workspace={workspace}
           selectedRequestId={activeRequestId}
@@ -914,9 +1063,12 @@ export function App() {
           onSelectRequest={openRequest}
           onAddRequest={(collectionId) => void newRequest(collectionId)}
           onAddCollection={() => void addCollection()}
+          onOpenCollectionFile={() => void importCollectionFile()}
+          onImportFrom={(kind) => setImportModal(kind)}
           onRenameCollection={(collectionId, name) => void renameCollection(collectionId, name)}
           onDeleteCollection={(collection) => void deleteCollection(collection)}
           onDuplicateCollection={(collection) => void duplicateCollection(collection)}
+          onExportCollection={(collectionId) => void exportCollection(collectionId)}
           onSortCollection={(collectionId) => void sortCollection(collectionId)}
           onRenameRequest={(collectionId, requestId, name) => void renameRequest(collectionId, requestId, name)}
           onDuplicateRequest={(collectionId, request) => void duplicateRequest(collectionId, request)}
@@ -925,9 +1077,28 @@ export function App() {
           onToggleGhost={() => void toggleGhost()}
           onOpenGhostDashboard={() => void window.orbit.ghost.openDashboard()}
         />
+        )}
 
-        <div className="splitter splitter-x" onPointerDown={dragSidebar} title="Drag to resize sidebar" />
+        {activity !== "source-control" && activity !== "beacon" && activity !== "pulsar" && activity !== "performance" && (
+          <div className="splitter splitter-x" onPointerDown={dragSidebar} title="Drag to resize sidebar" />
+        )}
 
+        {activity === "source-control" ? (
+          <GitPage workspace={workspace} onSaveConfig={saveGitConfig} notify={notify} />
+        ) : activity === "beacon" ? (
+          <BeaconPage
+            license={license}
+            onReplay={(detail) => void replayCapture(detail)}
+            onRunningChange={setBeaconRunning}
+            onUpgrade={() => setShowSettings(true)}
+            notify={notify}
+          />
+        ) : activity === "pulsar" ? (
+          workspace && <PulsarPage workspace={workspace} runtime={pulsarRuntime} focus={pulsarFocus} onSave={savePulsars} notify={notify} />
+        ) : activity === "performance" ? (
+          <PerformancePage />
+        ) : (
+        <>
         <main className="center-col">
           <TabStrip
             tabs={openTabs}
@@ -1146,12 +1317,15 @@ export function App() {
             />
           </div>
         )}
+        </>
+        )}
       </div>
 
       {showEnvModal && (
         <VariablesModal
           workspace={workspace}
           initialTab={varsTab}
+          notify={notify}
           onClose={() => setShowEnvModal(false)}
           onSave={async (payload) => {
             await persist({
@@ -1233,6 +1407,14 @@ export function App() {
         />
       )}
       {showCurlModal && <CurlImportModal onClose={() => setShowCurlModal(false)} onImport={(request) => void importCurlRequest(request)} />}
+      {importModal && (
+        <ImportCollectionModal
+          mode={importModal}
+          hasGitToken={hasGitToken}
+          onClose={() => setImportModal(null)}
+          onImported={onCollectionsImported}
+        />
+      )}
       {showPalette && (
         <CommandPalette
           workspace={workspace}
@@ -1251,6 +1433,13 @@ export function App() {
           onClose={() => setShowHistory(false)}
         />
       )}
+      <UpdateModal
+        status={updateStatus}
+        open={showUpdate}
+        currentVersion={appInfo?.version}
+        onClose={() => setShowUpdate(false)}
+        onInstall={() => void installUpdate()}
+      />
       {consoleOpen && <ConsolePanel entries={consoleEntries} onClear={clearConsole} onClose={() => setConsoleOpen(false)} />}
       {toast && <div className={`toast ${toast.kind}`}>{toast.message}</div>}
       {sendingId && (

@@ -41,6 +41,22 @@ describe("effectiveEnvironment", () => {
     expect(merged.name).toBe("No Environment");
     expect(merged.variables).toEqual([]);
   });
+
+  it("excludes disabled rows so a disabled higher scope does not shadow a lower one", () => {
+    const ws = workspace();
+    // Disable the environment's baseUrl — resolution should fall back to the collection value.
+    const env = { id: "env-1", name: "Dev", variables: [{ ...row("baseUrl", "https://env.example"), enabled: false }] };
+    const merged = effectiveEnvironment(ws, "col-1", env);
+    const resolved = Object.fromEntries(merged.variables.map((v) => [v.key, v.value]));
+    expect(resolved.baseUrl).toBe("https://collection.example");
+    expect(merged.variables.some((v) => v.value === "https://env.example")).toBe(false);
+  });
+
+  it("drops blank-key rows", () => {
+    const env = { id: "env-1", name: "Dev", variables: [{ id: "x", key: "", value: "ghost" }] };
+    const merged = effectiveEnvironment(workspace(), "col-1", env);
+    expect(merged.variables.some((v) => v.key === "")).toBe(false);
+  });
 });
 
 describe("upsertVariables", () => {

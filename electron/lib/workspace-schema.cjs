@@ -41,6 +41,7 @@ function migrateWorkspace(workspace, workspaceFile) {
   }));
   workspace.environments = workspace.environments || [];
   workspace.history = workspace.history || [];
+  workspace.pulsars = workspace.pulsars || [];
   delete workspace.ghost;
   return workspace;
 }
@@ -132,6 +133,7 @@ function createStarterWorkspace(workspaceFile) {
         ]
       }
     ],
+    pulsars: [],
     history: [],
     createdAt: now,
     updatedAt: now

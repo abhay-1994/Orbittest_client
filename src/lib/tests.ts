@@ -46,7 +46,9 @@ export function flattenWrites(writes: ScopedWrites): Record<string, string> {
 }
 
 function toMap(environment: Environment | null): Record<string, string> {
-  return Object.fromEntries((environment?.variables || []).map((row) => [row.key, row.value]));
+  return Object.fromEntries(
+    (environment?.variables || []).filter((row) => row.enabled !== false && row.key).map((row) => [row.key, row.value])
+  );
 }
 
 /**

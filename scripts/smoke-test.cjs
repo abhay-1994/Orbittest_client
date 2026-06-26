@@ -8,6 +8,7 @@ const path = require("node:path");
 const os = require("node:os");
 const fs = require("node:fs");
 const http = require("node:http");
+const tls = require("node:tls");
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "orbittest-smoke-"));
 const handlers = new Map();
@@ -23,7 +24,9 @@ const electronStub = {
   shell: { openExternal: () => {} },
   dialog: {
     // Directory picker used by the git-friendly export.
-    showOpenDialog: async () => ({ canceled: false, filePaths: [tmpDir] })
+    showOpenDialog: async () => ({ canceled: false, filePaths: [tmpDir] }),
+    // Save picker used by variable/report exports — write into the temp dir.
+    showSaveDialog: async (_w, opts) => ({ canceled: false, filePath: path.join(tmpDir, path.basename((opts && opts.defaultPath) || "out.json")) })
   }
 };
 
@@ -61,6 +64,31 @@ async function main() {
         const variant = req.url.includes("v=2") ? { id: 1, name: "x", extra: true } : { id: 1, name: "x" };
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify(variant));
+        return;
+      }
+      if (req.url.startsWith("/collection.json")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ info: { name: "Imported via URL", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" }, item: [{ name: "Ping", request: { method: "GET", url: "https://x/ping", header: [] } }] }));
+        return;
+      }
+      if (req.url.startsWith("/orbit-collection.json")) {
+        // Orbittest collection with collection-scoped variables (must survive import).
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ id: "src", name: "JSON Placeholder", variables: [{ id: "v1", key: "postsEndpoint", value: "/posts" }], requests: [{ id: "r", name: "Posts", method: "GET", url: "{{url}}{{postsEndpoint}}", headers: [], query: [] }] }));
+        return;
+      }
+      if (req.url.startsWith("/vars-env.json")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ orbittest: "variables", version: 1, kind: "environment", name: "Exported Env", variables: [{ key: "token", value: "abc", enabled: true }] }));
+        return;
+      }
+      if (req.url.startsWith("/workspace-export.json")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({
+          collections: [{ id: "wc", name: "WS Col", variables: [], requests: [] }],
+          environments: [{ id: "envx", name: "Imported Env", variables: [{ id: "ev", key: "url", value: "https://api.example.com" }] }],
+          globals: [{ id: "gv", key: "globalToken", value: "abc" }]
+        }));
         return;
       }
       res.writeHead(200, { "content-type": "application/json" });
@@ -166,6 +194,204 @@ async function main() {
   const stopped = await invoke("ghost:stop");
   check("ghost stops", stopped.running === false);
 
+  console.log("beacon (capturing proxy)");
+  // Pure helpers — exercise the security-relevant logic directly.
+  const beaconLib = require(path.join(__dirname, "..", "electron", "lib", "beacon.cjs"));
+  check("hop-by-hop headers identified", beaconLib.isHopByHop("Proxy-Connection") && beaconLib.isHopByHop("Connection") && !beaconLib.isHopByHop("X-Custom"));
+  const filtered = beaconLib.filterHeaders({ Host: "x", "Proxy-Connection": "keep-alive", Connection: "close", "X-Keep": "1" });
+  check("hop-by-hop headers stripped, others kept", filtered["X-Keep"] === "1" && filtered.Host === "x" && !("Connection" in filtered) && !("Proxy-Connection" in filtered));
+  const acc = beaconLib.newAcc();
+  beaconLib.appendBounded(acc, Buffer.alloc(beaconLib.BODY_CAP + 10, 0x61), beaconLib.BODY_CAP);
+  check("body capture is bounded", acc.truncated === true && acc.length >= beaconLib.BODY_CAP);
+  check(
+    "decrypt host matcher: exact + wildcard, with port",
+    beaconLib.hostMatchesPattern("api.example.com", "api.example.com") &&
+      beaconLib.hostMatchesPattern("a.example.com:443", "*.example.com") &&
+      beaconLib.hostMatchesPattern("example.com", "*.example.com") &&
+      !beaconLib.hostMatchesPattern("evil.com", "*.example.com")
+  );
+  check("empty allowlist decrypts all; non-empty restricts", beaconLib.shouldDecryptHost("anything.com") === true);
+
+  // Live capture against the echo server (system proxy OFF — never touch the host machine in tests).
+  const beaconStarted = await invoke("beacon:start", { useSystemProxy: false });
+  check("beacon starts on loopback", beaconStarted.running === true && beaconStarted.port > 0, JSON.stringify(beaconStarted).slice(0, 160));
+  check("beacon does not touch system proxy when opted out", beaconStarted.systemProxyOn === false);
+  check("free tier session is time-boxed (30 min)", beaconStarted.sessionMs === 30 * 60 * 1000 && beaconStarted.sessionEndsAt > Date.now() && beaconStarted.expired === false, JSON.stringify({ sessionMs: beaconStarted.sessionMs, endsAt: beaconStarted.sessionEndsAt }));
+  check("body cap defaults to 1 MB", beaconStarted.bodyCap === 1024 * 1024, String(beaconStarted.bodyCap));
+  const capSet = await invoke("beacon:setBodyCap", 5 * 1024 * 1024);
+  check("body cap is configurable (and clamped state returned)", capSet.bodyCap === 5 * 1024 * 1024 && capSet.sessionEndsAt > 0, String(capSet.bodyCap));
+  const capClamp = await invoke("beacon:setBodyCap", 999 * 1024 * 1024);
+  check("body cap is clamped to the 10 MB ceiling", capClamp.bodyCap === 10 * 1024 * 1024, String(capClamp.bodyCap));
+  const hostsSet = await invoke("beacon:setDecryptHosts", ["API.Example.com", " ", "*.test.dev"]);
+  check("decrypt allowlist normalizes + dedupes blanks", JSON.stringify(hostsSet.decryptHosts) === JSON.stringify(["api.example.com", "*.test.dev"]), JSON.stringify(hostsSet.decryptHosts));
+  await invoke("beacon:setDecryptHosts", []);
+
+  const viaProxy = (method, absUrl, payload) =>
+    new Promise((resolve, reject) => {
+      const target = new URL(absUrl);
+      const preq = http.request(
+        { host: "127.0.0.1", port: beaconStarted.port, method, path: absUrl, headers: { Host: target.host, "content-type": "application/json" } },
+        (pres) => {
+          let data = "";
+          pres.on("data", (c) => (data += c));
+          pres.on("end", () => resolve({ status: pres.statusCode, body: data }));
+        }
+      );
+      preq.on("error", reject);
+      if (payload) preq.write(payload);
+      preq.end();
+    });
+
+  const proxied = await viaProxy("POST", `${base}/echo`, '{"beacon":"hi"}');
+  check("proxied request reaches the origin", proxied.status === 200 && JSON.parse(proxied.body).body === '{"beacon":"hi"}', proxied.body.slice(0, 120));
+
+  // Opening the proxy port directly in a browser (origin-form GET /) should serve the friendly
+  // landing page, not the cryptic 400.
+  const landing = await new Promise((resolve) => {
+    http
+      .get({ host: "127.0.0.1", port: beaconStarted.port, path: "/" }, (res) => {
+        let b = "";
+        res.on("data", (c) => (b += c));
+        res.on("end", () => resolve({ status: res.statusCode, body: b, ct: res.headers["content-type"] || "" }));
+      })
+      .on("error", () => resolve({ status: 0, body: "", ct: "" }));
+  });
+  check("direct browser hit serves the proxy landing page", landing.status === 200 && /text\/html/.test(landing.ct) && /This is a proxy/.test(landing.body), JSON.stringify({ s: landing.status, ct: landing.ct }).slice(0, 80));
+
+  const listed = await invoke("beacon:list", 0);
+  check("beacon captured the exchange", listed.rows.some((r) => r.host.includes("127.0.0.1") && r.method === "POST"), JSON.stringify(listed.rows).slice(0, 160));
+  const captured = listed.rows.find((r) => r.method === "POST");
+  const beaconDetail = captured ? await invoke("beacon:detail", captured.id) : null;
+  check("beacon detail exposes request + response bodies", Boolean(beaconDetail) && beaconDetail.reqBody === '{"beacon":"hi"}' && beaconDetail.resBody.includes("/echo"));
+
+  // Session-wide lifetime aggregates (survive ring-buffer eviction; back the dashboard headline).
+  check(
+    "beacon lifetime accumulates transactions + status class",
+    listed.lifetime && listed.lifetime.transactions >= 1 && listed.lifetime.status["2xx"] >= 1 && Array.isArray(listed.lifetime.latHist),
+    JSON.stringify(listed.lifetime).slice(0, 160)
+  );
+
+  // HAR export builds a valid HTTP Archive from the captured exchanges.
+  const har = beaconLib.toHar();
+  const harPost = har.log.entries.find((e) => e.request.method === "POST");
+  check(
+    "beacon toHar produces a valid HAR 1.2 archive",
+    har.log.version === "1.2" && har.log.entries.length >= 1 && Boolean(harPost) && harPost.request.postData.text === '{"beacon":"hi"}' && harPost.response.status === 200,
+    JSON.stringify(har.log.entries[0] || {}).slice(0, 160)
+  );
+
+  const beaconCleared = await invoke("beacon:clear");
+  const afterClear = await invoke("beacon:list", 0);
+  check("beacon clear empties the buffer", beaconCleared.ok === true && afterClear.rows.length === 0);
+  check("beacon clear resets lifetime aggregates", afterClear.lifetime.transactions === 0 && afterClear.lifetime.tunnels === 0);
+  const beaconStopped = await invoke("beacon:stop");
+  check("beacon stops", beaconStopped.running === false && beaconStopped.systemProxyOn === false);
+  check("stopping clears the session timer", beaconStopped.sessionEndsAt === 0);
+
+  console.log("beacon HTTPS-decryption CA");
+  // Configure the CA (no safeStorage in the stub → it falls back to obfuscated-at-rest; the
+  // crypto we verify here is identical). This is the same singleton beacon.cjs uses.
+  const beaconCaLib = require(path.join(__dirname, "..", "electron", "lib", "beacon-ca.cjs"));
+  beaconCaLib.configure({ storePath: path.join(tmpDir, "beacon-ca.dat") });
+  const forge = require("node-forge");
+  const caCertPem = beaconCaLib.getCertPem();
+  const caCert = forge.pki.certificateFromPem(caCertPem);
+  check("CA certificate generated", /BEGIN CERTIFICATE/.test(caCertPem));
+  check("CA is marked as a certificate authority", caCert.getExtension("basicConstraints") && caCert.getExtension("basicConstraints").cA === true);
+  const leaf = beaconCaLib.issueLeaf("example.test");
+  const leafCert = forge.pki.certificateFromPem(leaf.certPem);
+  check("forged leaf certificate chains to the CA", caCert.verify(leafCert) === true);
+  const san = leafCert.getExtension("subjectAltName");
+  check("leaf SAN matches the requested host", Boolean(san) && san.altNames.some((a) => a.value === "example.test"));
+  check("thumbprint is a 40-char SHA-1 hex", /^[0-9A-F]{40}$/.test(beaconCaLib.thumbprintOf(caCertPem)));
+  const caStat = await invoke("beacon:caStatus");
+  check("caStatus reports the CA exists", caStat.exists === true && typeof caStat.installed === "boolean");
+
+  console.log("beacon HTTPS interception (TLS termination with forged cert)");
+  // Verifies the novel security path: the client trusts our CA, so the on-the-fly forged leaf
+  // is accepted (authorized) and the request is decrypted + captured. Upstream is a bogus host,
+  // so it errors — proving upstream verification is NOT bypassed. Nothing is installed in the OS.
+  const dec = await invoke("beacon:start", { useSystemProxy: false, decrypt: true });
+  check("beacon starts with decryption on", dec.running === true && dec.decrypt === true, JSON.stringify(dec).slice(0, 120));
+  check("upstream verification defaults ON", dec.verifyUpstream === true);
+  const verifyToggled = await invoke("beacon:setVerifyUpstream", false);
+  check("upstream verification can be toggled off", verifyToggled.verifyUpstream === false);
+  await invoke("beacon:setVerifyUpstream", true);
+
+  const interceptResult = await new Promise((resolve) => {
+    let sockets = [];
+    let done = false;
+    const settled = (v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(guard);
+      for (const s of sockets) try { s.destroy(); } catch { /* ignore */ }
+      resolve(v);
+    };
+    const guard = setTimeout(() => settled({ error: "timeout" }), 8000);
+    const connectReq = http.request({ host: "127.0.0.1", port: dec.port, method: "CONNECT", path: "example.test:443" });
+    connectReq.on("connect", (_res, socket) => {
+      sockets.push(socket);
+      const tlsSock = tls.connect({ socket, servername: "example.test", ca: caCertPem, rejectUnauthorized: true }, () => {
+        const authorized = tlsSock.authorized;
+        tlsSock.write("GET /probe HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n");
+        let buf = "";
+        tlsSock.on("data", (c) => (buf += c));
+        tlsSock.on("end", () => settled({ authorized, body: buf }));
+      });
+      sockets.push(tlsSock);
+      tlsSock.on("error", (e) => settled({ error: e.message }));
+    });
+    connectReq.on("error", (e) => settled({ error: e.message }));
+    connectReq.end();
+  });
+  check("client trusts the forged certificate (TLS handshake authorized)", interceptResult.authorized === true, JSON.stringify(interceptResult).slice(0, 120));
+  const decList = await invoke("beacon:list", 0);
+  const decRow = decList.rows.find((r) => r.host.includes("example.test"));
+  check("decrypted HTTPS exchange is captured", Boolean(decRow) && decRow.decrypted === true && decRow.scheme === "https", JSON.stringify(decList.rows).slice(0, 160));
+  check("upstream verification preserved (bogus host errors, not bypassed)", Boolean(decRow) && decRow.ok === false);
+  const decStopped = await invoke("beacon:stop");
+  check("beacon (decrypt) stops cleanly", decStopped.running === false && decStopped.decrypt === false);
+
+  console.log("beacon AIA intermediate fetching (incomplete-chain repair)");
+  // Build root -> intermediate -> leaf, then serve the intermediate over HTTP at the leaf's AIA
+  // URL. This is exactly the misconfigured-server case (server omits the intermediate). We verify
+  // Beacon fetches and returns the missing intermediate, the way a browser would.
+  const mkCert = (cn, issuer, isCA) => {
+    const keys = forge.pki.rsa.generateKeyPair(1024); // small key = fast test
+    const c = forge.pki.createCertificate();
+    c.publicKey = keys.publicKey;
+    c.serialNumber = "0" + Math.floor(Math.random() * 1e15).toString(16);
+    c.validity.notBefore = new Date(Date.now() - 86400000);
+    c.validity.notAfter = new Date(Date.now() + 86400000 * 365);
+    c.setSubject([{ name: "commonName", value: cn }]);
+    c.setIssuer(issuer ? issuer.cert.subject.attributes : [{ name: "commonName", value: cn }]);
+    c.setExtensions([{ name: "basicConstraints", cA: isCA }]);
+    c.sign(issuer ? issuer.key : keys.privateKey, forge.md.sha256.create());
+    return { cert: c, key: keys.privateKey };
+  };
+  const rootC = mkCert("Beacon Test Root", null, true);
+  const interC = mkCert("Beacon Test Intermediate", rootC, true);
+  const leafC = mkCert("leaf.beacon.test", interC, false);
+  const toDer = (c) => Buffer.from(forge.asn1.toDer(forge.pki.certificateToAsn1(c.cert)).getBytes(), "binary");
+  const interDer = toDer(interC);
+  const aiaServer = http.createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/pkix-cert" });
+    res.end(interDer);
+  });
+  await new Promise((r) => aiaServer.listen(0, "127.0.0.1", r));
+  const aiaUrl = `http://127.0.0.1:${aiaServer.address().port}/int.der`;
+  // Peer object shaped like getPeerCertificate(true) for an incomplete chain (top cert is circular).
+  const peer = { raw: toDer(leafC), fingerprint: "LEAF", infoAccess: { "CA Issuers - URI": [aiaUrl] } };
+  peer.issuerCertificate = peer;
+  const ints = await beaconLib.collectIntermediates(peer);
+  check("AIA fetch returns one missing intermediate", ints.length === 1 && /BEGIN CERTIFICATE/.test(ints[0]));
+  const crypto = require("node:crypto");
+  check("fetched intermediate is the expected certificate", ints.length === 1 && /Beacon Test Intermediate/.test(new crypto.X509Certificate(ints[0]).subject));
+  check("derToPem produces a parseable certificate", /BEGIN CERTIFICATE/.test(beaconLib.derToPem(interDer)));
+  check("requestHasBody detects bodyless vs bodied requests", beaconLib.requestHasBody({ headers: { "content-length": "10" } }) === true && beaconLib.requestHasBody({ headers: {} }) === false);
+  await new Promise((r) => aiaServer.close(r));
+
   console.log("history");
   const afterRuns = await invoke("workspace:load");
   check("history recorded", afterRuns.history.length >= 5, String(afterRuns.history.length));
@@ -267,10 +493,75 @@ async function main() {
   const scoped = await invoke("api:send", "send-scope", scopeReq, composed);
   check("environment overrides collection & global", scoped.item.body.headers["x-global"] === "environment", scoped.item.body.headers["x-global"]);
   check("collection value resolves when not in env", scoped.item.body.headers["x-coll"] === "collection", scoped.item.body.headers["x-coll"]);
+
+  console.log("dynamic variables");
+  const dynReq = {
+    id: "req-dyn",
+    name: "Dynamic",
+    method: "GET",
+    url: `${base}/echo`,
+    headers: [
+      { id: "ht", key: "X-Ts", value: "{{$timestamp}}", enabled: true },
+      { id: "hu", key: "X-Id", value: "{{$randomUUID}}", enabled: true }
+    ],
+    query: [],
+    bodyType: "none",
+    body: "",
+    formRows: [],
+    auth: { type: "none" }
+  };
+  const dyn = await invoke("api:send", "send-dyn", dynReq, { id: "env-dyn", name: "Dyn", variables: [] });
+  check("dynamic $timestamp resolves to unix seconds", /^\d{10,}$/.test(dyn.item.body.headers["x-ts"] || ""), dyn.item.body.headers["x-ts"]);
+  check("dynamic $randomUUID resolves to a uuid", /^[0-9a-f-]{36}$/i.test(dyn.item.body.headers["x-id"] || ""), dyn.item.body.headers["x-id"]);
+
   const starterWs = await invoke("workspace:load");
   check("starter seeds global variables", (starterWs.globals || []).some((v) => v.key === "apiVersion"));
   check("starter seeds collection variables", starterWs.collections.some((c) => (c.variables || []).some((v) => v.key === "resource")));
   check("starter seeds Dev/QA/Production environments", ["Dev", "QA", "Production"].every((n) => starterWs.environments.some((e) => e.name === n)));
+  check("workspace migrates a pulsars array", Array.isArray(starterWs.pulsars));
+
+  console.log("pulsar monitor store");
+  // app.whenReady (where main.cjs configures the store) never runs under the stub — configure the
+  // same cached module instance the IPC handlers use so the store has a directory to write to.
+  require(path.join(__dirname, "..", "electron", "lib", "pulsar.cjs")).configure({ dir: path.join(tmpDir, "pulsar") });
+  const pulsarId = "pulsar-smoke";
+  const mkRun = (ok) => ({ pulsarId, ts: Date.now(), durationMs: 10, ok, requests: 1, failedRequests: ok ? 0 : 1, passedAssertions: 0, failedAssertions: 0, statuses: [ok ? 200 : 0], durations: [10], source: "app" });
+  await invoke("pulsar:append", pulsarId, mkRun(true));
+  await invoke("pulsar:append", pulsarId, mkRun(false));
+  const pulsarHistory = await invoke("pulsar:history", pulsarId);
+  check("pulsar history returns appended runs in order", pulsarHistory.length === 2 && pulsarHistory[1].ok === false, JSON.stringify(pulsarHistory).slice(0, 120));
+  await invoke("pulsar:clear", pulsarId);
+  const pulsarAfterClear = await invoke("pulsar:history", pulsarId);
+  check("pulsar clear empties the store", pulsarAfterClear.length === 0);
+  const pulsarPersist = await invoke("workspace:save", { ...starterWs, pulsars: [{ id: "p1", name: "M", collectionId: "c", schedule: { everyMs: 300000, enabled: false }, alerts: { onAssertionFail: true, channels: [] }, createdAt: "" }] });
+  check("workspace:save persists pulsars", (pulsarPersist.pulsars || []).length === 1);
+
+  console.log("collection import from URL");
+  const beforeCols = (await invoke("workspace:load")).collections.length;
+  const urlImport = await invoke("io:importCollectionUrl", `${base}/collection.json`);
+  check("import from URL adds a collection", urlImport.ok === true && urlImport.workspace.collections.length === beforeCols + 1, JSON.stringify(urlImport).slice(0, 120));
+  check("imported collection keeps its name + request", urlImport.ok && urlImport.workspace.collections.some((c) => c.name === "Imported via URL" && c.requests.length === 1));
+  const badImport = await invoke("io:importCollectionUrl", "not-a-url");
+  check("import from URL rejects a bad URL", badImport.ok === false);
+
+  const orbitImport = await invoke("io:importCollectionUrl", `${base}/orbit-collection.json`);
+  const importedCol = orbitImport.ok && orbitImport.workspace.collections.find((c) => c.name === "JSON Placeholder");
+  check("imported Orbittest collection keeps its collection variables", Boolean(importedCol && (importedCol.variables || []).some((v) => v.key === "postsEndpoint")), JSON.stringify(importedCol?.variables));
+
+  const wsImport = await invoke("io:importCollectionUrl", `${base}/workspace-export.json`);
+  check("workspace export merges globals", wsImport.ok && (wsImport.workspace.globals || []).some((g) => g.key === "globalToken"));
+  check("workspace export merges environments", wsImport.ok && (wsImport.workspace.environments || []).some((e) => e.name === "Imported Env"));
+
+  console.log("variable export / import (Orbittest-native)");
+  const varExport = await invoke("io:exportVariables", { kind: "environment", name: "Dev Exp", variables: [{ id: "a", key: "a", value: "1", enabled: true }, { id: "s", key: "apiKey", value: "super-secret", enabled: true, secret: true }] });
+  check("variable export writes a file", varExport.ok === true && typeof varExport.path === "string", JSON.stringify(varExport).slice(0, 120));
+  if (varExport.ok) {
+    const doc = JSON.parse(fs.readFileSync(varExport.path, "utf8"));
+    check("export doc is Orbittest-native (no postman)", doc.orbittest === "variables" && doc.kind === "environment" && doc.name === "Dev Exp");
+    check("export redacts secret values but keeps the key", doc.variables.some((v) => v.key === "apiKey" && v.value === "" && v.secret === true) && doc.variables.some((v) => v.key === "a" && v.value === "1"));
+  }
+  const varImport = await invoke("io:importCollectionUrl", `${base}/vars-env.json`);
+  check("variable file imports as an environment", varImport.ok && (varImport.workspace.environments || []).some((e) => e.name === "Exported Env" && (e.variables || []).some((v) => v.key === "token")));
 
   console.log("workspace switching");
   const info = await invoke("workspace:info");

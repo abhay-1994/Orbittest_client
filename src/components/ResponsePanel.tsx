@@ -1,15 +1,13 @@
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Copy, Download, Loader2, Rocket, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Copy, Download, Info, Loader2, Rocket, XCircle } from "lucide-react";
 import type { ApiRequest, Environment, HistoryItem, SchemaNode } from "../vite-env";
 import type { TestResult } from "../lib/tests";
 import { toCurl } from "../lib/codegen";
 import { formatBytes, formatClock, formatJson, statusClass } from "../lib/model";
-import { useResizable } from "../lib/useResizable";
 import { JsonView } from "./JsonView";
 
-export type ResponseTab = "response" | "headers" | "cookies" | "timeline" | "tests" | "drift";
+export type ResponseTab = "response" | "headers" | "cookies" | "timeline" | "tests" | "schema" | "drift" | "actions";
 type ViewMode = "pretty" | "raw" | "preview";
-type SchemaTab = "schema" | "drift" | "actions";
 
 type Props = {
   response: HistoryItem | null;
@@ -40,6 +38,20 @@ function countLeaves(node: SchemaNode | null | undefined): number {
   }
   if (node.type === "array") return Math.max(1, countLeaves(node.item));
   return 1;
+}
+
+// Plain-text rendering of the inferred schema, mirroring the tree, for the "Copy schema" button.
+function schemaToText(node: SchemaNode, name?: string, depth = 0): string {
+  const indent = "  ".repeat(depth);
+  const label = name !== undefined ? `${name}: ` : "";
+  const isBranch = node.type === "object" || node.type === "array";
+  if (!isBranch) return `${indent}${label}${node.type}`;
+  const summary =
+    node.type === "array" ? `array${node.item && node.item.type !== "unknown" ? ` [${node.item.type}]` : ""}` : "object";
+  const lines = [`${indent}${label}${summary}`];
+  const fields = node.type === "object" ? node.fields : node.item?.type === "object" ? node.item.fields : null;
+  if (fields) for (const [key, child] of Object.entries(fields)) lines.push(schemaToText(child, key, depth + 1));
+  return lines.join("\n");
 }
 
 function SchemaTree({ node, name, depth }: { node: SchemaNode; name?: string; depth: number }) {
@@ -99,10 +111,9 @@ function DriftList({ response }: { response: HistoryItem }) {
 
 export function ResponsePanel({ response, draft, environment, sending, activeTab, onTab, testResults, onNotify }: Props) {
   const [view, setView] = useState<ViewMode>("pretty");
-  const [schemaTab, setSchemaTab] = useState<SchemaTab>("schema");
-  const [schemaW, dragSchema] = useResizable({ key: "schema", initial: 280, min: 200, max: 460, axis: "x", invert: true });
 
   const bodyText = useMemo(() => (response ? formatJson(response.body) : ""), [response]);
+  const schemaText = useMemo(() => (response?.schema ? schemaToText(response.schema) : ""), [response]);
   const cookies = useMemo(() => (response?.cookies || []).map(parseCookie), [response]);
   const isHtml = (response?.headers["content-type"] || "").includes("text/html");
 
@@ -136,7 +147,9 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
     { id: "cookies", label: "Cookies", badge: cookies.length },
     { id: "timeline", label: "Timeline" },
     { id: "tests", label: "Tests", badge: testResults.length, dot: testResults.length ? (failedTests ? "fail" : "ok") : undefined },
-    { id: "drift", label: "Drift Radar", dot: response ? (response.schemaDiff?.length ? "warn" : "ok") : undefined }
+    { id: "schema", label: "Schema" },
+    { id: "drift", label: "Drift Radar", dot: response ? (response.schemaDiff?.length ? "warn" : "ok") : undefined },
+    { id: "actions", label: "Actions" }
   ];
 
   return (
@@ -183,88 +196,76 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
         )}
 
         {response && activeTab === "response" && (
-          <div className="response-split" style={{ "--schema-w": `${schemaW}px` } as React.CSSProperties}>
-            <div className="response-main">
-              <div className="view-toolbar">
-                {(["pretty", "raw", "preview"] as ViewMode[]).map((mode) => (
-                  <button key={mode} className={`view-mode ${view === mode ? "active" : ""}`} onClick={() => setView(mode)}>
-                    {mode[0].toUpperCase() + mode.slice(1)}
-                  </button>
-                ))}
-                <span className="view-format">{isHtml ? "HTML" : typeof response.body === "object" && response.body !== null ? "JSON" : "Text"}</span>
-                <button className="icon-btn" title="Copy body" onClick={() => copyText(view === "raw" ? response.rawBody : bodyText, "Body")}>
-                  <Copy size={13} />
+          <div className="response-main">
+            <div className="view-toolbar">
+              {(["pretty", "raw", "preview"] as ViewMode[]).map((mode) => (
+                <button key={mode} className={`view-mode ${view === mode ? "active" : ""}`} onClick={() => setView(mode)}>
+                  {mode[0].toUpperCase() + mode.slice(1)}
                 </button>
-                <button className="icon-btn" title="Download body" onClick={downloadBody}>
-                  <Download size={13} />
-                </button>
+              ))}
+              <span className="view-format">{isHtml ? "HTML" : typeof response.body === "object" && response.body !== null ? "JSON" : "Text"}</span>
+              <button className="icon-btn" title="Copy body" onClick={() => copyText(view === "raw" ? response.rawBody : bodyText, "Body")}>
+                <Copy size={13} />
+              </button>
+              <button className="icon-btn" title="Download body" onClick={downloadBody}>
+                <Download size={13} />
+              </button>
+            </div>
+            {response.error ? (
+              <div className="response-error">
+                <XCircle size={16} />
+                {response.error}
               </div>
-              {response.error ? (
-                <div className="response-error">
-                  <XCircle size={16} />
-                  {response.error}
-                </div>
-              ) : view === "preview" ? (
-                isHtml ? (
-                  <iframe className="preview-frame" sandbox="" srcDoc={response.rawBody} title="Response preview" />
-                ) : (
-                  <JsonView text={bodyText} highlight={false} />
-                )
-              ) : view === "raw" ? (
-                <JsonView text={response.rawBody} highlight={false} />
+            ) : view === "preview" ? (
+              isHtml ? (
+                <iframe className="preview-frame" sandbox="" srcDoc={response.rawBody} title="Response preview" />
               ) : (
-                <JsonView text={bodyText} />
-              )}
-            </div>
+                <JsonView text={bodyText} highlight={false} />
+              )
+            ) : view === "raw" ? (
+              <JsonView text={response.rawBody} highlight={false} />
+            ) : (
+              <JsonView text={bodyText} />
+            )}
+          </div>
+        )}
 
-            <div className="splitter splitter-x" onPointerDown={dragSchema} title="Drag to resize the schema panel" />
-
-            <div className="schema-panel">
-              <div className="schema-tabs">
-                {(["schema", "drift", "actions"] as SchemaTab[]).map((tab) => (
-                  <button key={tab} className={`schema-tab ${schemaTab === tab ? "active" : ""}`} onClick={() => setSchemaTab(tab)}>
-                    {tab[0].toUpperCase() + tab.slice(1)}
+        {response && activeTab === "schema" && (
+          response.schema ? (
+            <>
+              <div className="schema-content selectable">
+                <div className="schema-caption-row">
+                  <span className="schema-caption">Inferred Schema</span>
+                  <button className="icon-btn" title="Copy schema" onClick={() => copyText(schemaText, "Schema")}>
+                    <Copy size={13} />
                   </button>
-                ))}
-              </div>
-              <div className="schema-content">
-                {schemaTab === "schema" &&
-                  (response.schema ? (
-                    <>
-                      <div className="schema-caption">Inferred Schema</div>
-                      <SchemaTree node={response.schema} depth={0} />
-                    </>
-                  ) : (
-                    <p className="muted">No JSON schema — response body is not JSON.</p>
-                  ))}
-                {schemaTab === "drift" && <DriftList response={response} />}
-                {schemaTab === "actions" && (
-                  <div className="schema-actions">
-                    <button className="action-btn" onClick={() => copyText(bodyText, "Body")}>
-                      <Copy size={13} /> Copy body
-                    </button>
-                    <button className="action-btn" onClick={() => copyText(toCurl(draft, environment), "cURL")}>
-                      <Copy size={13} /> Copy as cURL
-                    </button>
-                    <button className="action-btn" onClick={downloadBody}>
-                      <Download size={13} /> Download body
-                    </button>
-                    <button
-                      className="action-btn"
-                      onClick={() => copyText(JSON.stringify(response.headers, null, 2), "Headers")}
-                    >
-                      <Copy size={13} /> Copy headers
-                    </button>
-                  </div>
-                )}
-              </div>
-              {schemaTab === "schema" && response.schema && (
-                <div className="schema-foot">
-                  <span className={`matched ${matchedPct !== null && matchedPct < 100 ? "warn" : ""}`}>Matched {matchedPct}%</span>
-                  <span>Scan: {formatClock(response.createdAt)}</span>
                 </div>
-              )}
-            </div>
+                <SchemaTree node={response.schema} depth={0} />
+              </div>
+              <div className="schema-foot">
+                <span className={`matched ${matchedPct !== null && matchedPct < 100 ? "warn" : ""}`}>Matched {matchedPct}%</span>
+                <span>Scan: {formatClock(response.createdAt)}</span>
+              </div>
+            </>
+          ) : (
+            <p className="muted pad">No JSON schema — response body is not JSON.</p>
+          )
+        )}
+
+        {response && activeTab === "actions" && (
+          <div className="schema-actions pad">
+            <button className="action-btn" onClick={() => copyText(bodyText, "Body")}>
+              <Copy size={13} /> Copy body
+            </button>
+            <button className="action-btn" onClick={() => copyText(toCurl(draft, environment), "cURL")}>
+              <Copy size={13} /> Copy as cURL
+            </button>
+            <button className="action-btn" onClick={downloadBody}>
+              <Download size={13} /> Download body
+            </button>
+            <button className="action-btn" onClick={() => copyText(JSON.stringify(response.headers, null, 2), "Headers")}>
+              <Copy size={13} /> Copy headers
+            </button>
           </div>
         )}
 
@@ -299,8 +300,20 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
           <div className="timeline">
             {response.timings ? (
               <>
-                <TimelineBar label="Waiting (TTFB)" ms={response.timings.ttfbMs} totalMs={response.durationMs} color="#f59e0b" />
-                <TimelineBar label="Download" ms={response.timings.downloadMs} totalMs={response.durationMs} color="#22c55e" />
+                <TimelineBar
+                  label="Waiting (TTFB)"
+                  hint="Time to First Byte — from sending the request until the first byte of the response arrives. Includes DNS lookup, TCP/TLS connection setup, and the server's processing time."
+                  ms={response.timings.ttfbMs}
+                  totalMs={response.durationMs}
+                  color="#f59e0b"
+                />
+                <TimelineBar
+                  label="Download"
+                  hint="Time spent downloading the response body after the first byte arrived. Larger payloads and slower connections increase this."
+                  ms={response.timings.downloadMs}
+                  totalMs={response.durationMs}
+                  color="#22c55e"
+                />
                 <div className="timeline-total">Total: {response.durationMs} ms · {formatBytes(response.sizeBytes)}</div>
               </>
             ) : (
@@ -335,11 +348,30 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
   );
 }
 
-function TimelineBar({ label, ms, totalMs, color }: { label: string; ms: number; totalMs: number; color: string }) {
+function TimelineBar({
+  label,
+  hint,
+  ms,
+  totalMs,
+  color
+}: {
+  label: string;
+  hint?: string;
+  ms: number;
+  totalMs: number;
+  color: string;
+}) {
   const pct = totalMs > 0 ? Math.max(2, Math.round((ms / totalMs) * 100)) : 0;
   return (
     <div className="timeline-row">
-      <span className="timeline-label">{label}</span>
+      <span className="timeline-label">
+        {label}
+        {hint && (
+          <span className="timeline-info" title={hint} tabIndex={0} role="img" aria-label={hint}>
+            <Info size={12} />
+          </span>
+        )}
+      </span>
       <div className="timeline-track">
         <div className="timeline-fill" style={{ width: `${pct}%`, background: color }} />
       </div>

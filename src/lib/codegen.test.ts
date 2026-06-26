@@ -39,6 +39,17 @@ describe("resolveVariables", () => {
     expect(resolveVariables("{{baseUrl}}", null)).toBe("");
     expect(resolveVariables("", env)).toBe("");
   });
+
+  it("resolves built-in dynamic variables", () => {
+    expect(resolveVariables("{{$randomUUID}}", null)).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(resolveVariables("{{$timestamp}}", null)).toMatch(/^\d+$/);
+    expect(resolveVariables("{{$randomEmail}}", null)).toMatch(/@example\.com$/);
+  });
+
+  it("lets a user variable override a dynamic name", () => {
+    const over: Environment = { id: "e", name: "x", variables: [{ id: "t", key: "$timestamp", value: "pinned" }] };
+    expect(resolveVariables("{{$timestamp}}", over)).toBe("pinned");
+  });
 });
 
 describe("toCurl", () => {

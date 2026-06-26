@@ -8,17 +8,40 @@ import type { Environment, Workspace } from "../vite-env";
  * editor colors a token by the value the request would really use.
  */
 
-export type VarScope = "global" | "collection" | "environment" | "local";
+export type VarScope = "global" | "collection" | "environment" | "local" | "dynamic";
 
-export type VarInfo = { name: string; value: string; scope: VarScope };
+export type VarInfo = { name: string; value: string; scope: VarScope; secret?: boolean };
 
 // Initials + display label + CSS class per scope. The class drives the badge/token color.
 export const SCOPE_META: Record<VarScope, { initial: string; label: string; cls: string }> = {
   environment: { initial: "E", label: "Environment", cls: "vf-env" },
   global: { initial: "G", label: "Global", cls: "vf-glb" },
   local: { initial: "L", label: "Local", cls: "vf-loc" },
-  collection: { initial: "C", label: "Collection", cls: "vf-col" }
+  collection: { initial: "C", label: "Collection", cls: "vf-col" },
+  dynamic: { initial: "$", label: "Dynamic", cls: "vf-dyn" }
 };
+
+/**
+ * Built-in dynamic variables resolved fresh at send time (no value is stored). The names here
+ * MUST stay in sync with the generators in `electron/lib/request-build.cjs` (the real send path)
+ * and `src/lib/codegen.ts` (the preview path); this list only drives autocomplete + scope tagging.
+ * The `value` doubles as the autocomplete preview hint, not a real value.
+ */
+export const DYNAMIC_VARS: VarInfo[] = [
+  { name: "$randomUUID", value: "UUID v4", scope: "dynamic" },
+  { name: "$guid", value: "UUID v4 (alias)", scope: "dynamic" },
+  { name: "$timestamp", value: "Unix seconds", scope: "dynamic" },
+  { name: "$isoTimestamp", value: "ISO-8601 now", scope: "dynamic" },
+  { name: "$randomInt", value: "0–1000", scope: "dynamic" },
+  { name: "$randomEmail", value: "user@example.com", scope: "dynamic" }
+];
+
+const DYNAMIC_NAMES = new Set(DYNAMIC_VARS.map((v) => v.name));
+
+/** True for a built-in dynamic variable name (`$randomUUID`, `$timestamp`, …). */
+export function isDynamicVar(name: string): boolean {
+  return DYNAMIC_NAMES.has(name);
+}
 
 // Local variables aren't stored — they're staged at send time by scripts. We approximate the
 // set by scanning pre/post-run scripts for `ot.setVar("name", …)` so script-defined vars are
@@ -40,11 +63,13 @@ export function collectVariables(
   scripts: Array<string | undefined> = []
 ): VarInfo[] {
   const map = new Map<string, VarInfo>();
-  const add = (rows: { key: string; value: string }[] | undefined, scope: VarScope) => {
+  const add = (rows: { key: string; value: string; secret?: boolean }[] | undefined, scope: VarScope) => {
     for (const row of rows || []) {
-      if (row.key) map.set(row.key, { name: row.key, value: row.value ?? "", scope });
+      if (row.key) map.set(row.key, { name: row.key, value: row.value ?? "", scope, secret: row.secret });
     }
   };
+  // Built-in dynamic vars are lowest precedence — a user-defined variable of the same name wins.
+  for (const dyn of DYNAMIC_VARS) map.set(dyn.name, dyn);
   // Lowest precedence first; later writes (higher precedence) override the scope tag.
   add(workspace?.globals, "global");
   const collection = workspace?.collections.find((item) => item.id === collectionId);
@@ -92,6 +117,20 @@ export function activeQuery(text: string, caret: number): ActiveQuery | null {
   if (/\}\}/.test(between) || /\n/.test(between)) return null;
   if (!/^\s*[\w.$-]*$/.test(between)) return null;
   return { tokenStart: open, query: between.trim() };
+}
+
+/**
+ * Deduped names of `{{tokens}}` across the given texts that resolve to no known scope — i.e.
+ * variables that would silently expand to an empty string at send time. Dynamic built-ins
+ * (`$timestamp`, …) are recognised via `known` and never reported.
+ */
+export function unresolvedNames(texts: Array<string | undefined>, known: Map<string, VarInfo>): string[] {
+  const out = new Set<string>();
+  for (const text of texts) {
+    if (!text) continue;
+    for (const token of scanTokens(text, known)) if (token.scope === null) out.add(token.name);
+  }
+  return [...out];
 }
 
 /** Rank suggestions for a query: prefix matches first, then substring matches, then alpha. */
