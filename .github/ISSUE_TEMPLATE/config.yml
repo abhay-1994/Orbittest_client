@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/abhay-1994/Orbittest_client/security/advisories/new
+    about: Please report security issues privately, not as a public issue.
+  - name: Ask a question or share an idea
+    url: https://github.com/abhay-1994/Orbittest_client/discussions
+    about: Questions, help, and open-ended ideas belong in Discussions.
+  - name: Read the User Guide
+    url: https://github.com/abhay-1994/Orbittest_client/blob/main/USER_GUIDE.md
+    about: Step-by-step docs for every feature.

@@ -1,0 +1,55 @@
+name: Feature request
+description: Suggest an idea or improvement for Orbittest_Client.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion! The most useful requests explain the **problem** you're trying to solve, not only the solution you have in mind.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: "When I test paginated APIs I have to ..."
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+      description: Describe the behaviour or feature you'd like.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you've considered
+      description: Workarounds you use today, or how other tools handle this.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which part of the app?
+      options:
+        - Requests / responses
+        - Collections, folders, or the sidebar
+        - Variables and environments
+        - Pre-Run / Post-Run scripts
+        - Collection Runner or run reports
+        - Ghost mock server
+        - Beacon (capturing proxy)
+        - Pulsar (monitors)
+        - Surge (load testing)
+        - Terminal
+        - Source Control (GitHub sync)
+        - Import / export
+        - CLI (orbittest)
+        - Something new
+        - Other
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing
+      options:
+        - label: I'd be willing to open a pull request for this.
