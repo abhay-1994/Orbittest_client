@@ -68,6 +68,34 @@ const HOP_BY_HOP = new Set([
 
 let server = null;
 let fakeServer = null; // internal HTTPS endpoint that terminates intercepted TLS when decrypting
+
+// Every socket a Beacon server has accepted, per server. closeAllConnections() only reaches sockets
+// the HTTP parser still owns: CONNECT tunnels and WebSocket upgrades are detached from it, yet
+// server.close() keeps waiting for them, so stop() would hang while one is open. Tracking them
+// lets closeServer() destroy every one.
+const serverSockets = new WeakMap();
+
+function trackSockets(srv) {
+  const sockets = new Set();
+  serverSockets.set(srv, sockets);
+  srv.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
+}
+
+// Stop listening and destroy every open connection; resolves once the server has fully closed.
+function closeServer(srv) {
+  return new Promise((resolve) => {
+    srv.close(() => resolve());
+    srv.closeAllConnections?.();
+    const sockets = serverSockets.get(srv);
+    if (sockets) {
+      for (const socket of sockets) socket.destroy();
+      sockets.clear();
+    }
+  });
+}
 let decryptEnabled = false;
 // Optional allowlist of host patterns to decrypt. Empty = decrypt every HTTPS host (once
 // decryption is on); non-empty = decrypt only matching hosts, blind-tunnel the rest. Mirrors the
@@ -1733,6 +1761,7 @@ function startFakeServer() {
       },
       onDecryptedRequest
     );
+    trackSockets(srv);
     srv.on("upgrade", onUpgrade); // wss:// handshakes (decrypted leg)
     srv.on("clientError", (_err, socket) => {
       try {
@@ -1749,17 +1778,11 @@ function startFakeServer() {
   });
 }
 
-function stopFakeServer() {
-  return new Promise((resolve) => {
-    if (!fakeServer) {
-      resolve();
-      return;
-    }
-    const srv = fakeServer;
-    fakeServer = null;
-    srv.close(() => resolve());
-    srv.closeAllConnections?.();
-  });
+async function stopFakeServer() {
+  if (!fakeServer) return;
+  const srv = fakeServer;
+  fakeServer = null;
+  await closeServer(srv);
 }
 
 // ---------- lifecycle ----------
@@ -2184,6 +2207,7 @@ async function start(options) {
 
   return new Promise((resolve) => {
     server = http.createServer(onRequest);
+    trackSockets(server);
     server.on("connect", onConnect);
     server.on("upgrade", onUpgrade); // plain ws:// handshakes
     server.on("clientError", (_err, socket) => {
@@ -2236,18 +2260,11 @@ async function stop() {
   await stopFakeServer();
   decryptEnabled = false;
   lanEnabled = false; // always revert to loopback-only when capture stops
-  return new Promise((resolve) => {
-    if (!server) {
-      state = { running: false, port: null, error: null, decrypt: false };
-      resolve(getState());
-      return;
-    }
-    const srv = server;
-    server = null;
-    state = { running: false, port: null, error: null, decrypt: false };
-    srv.close(() => resolve(getState()));
-    srv.closeAllConnections?.();
-  });
+  const srv = server;
+  server = null;
+  state = { running: false, port: null, error: null, decrypt: false };
+  if (srv) await closeServer(srv);
+  return getState();
 }
 
 module.exports = {
