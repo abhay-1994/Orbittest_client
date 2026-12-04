@@ -54,6 +54,7 @@ npm run dev
 | `npm run dev` | Run the app in development mode |
 | `npm run lint` | Type-check the app and the CLI (`tsc --noEmit`) |
 | `npm run lint:eslint` | Run ESLint over the whole repo |
+| `npm run format` | Format the whole repo with Prettier (`npm run format:check` only reports) |
 | `npm run test:unit` | Run the Vitest unit tests |
 | `npm test` | Run the backend smoke test (IPC handlers, request engine, Beacon, Surge, terminal) |
 | `npm run build` | Type-check and build the renderer into `dist/` |
@@ -100,6 +101,7 @@ A few architecture rules matter for every change:
 4. **Run the checks** that CI runs:
 
    ```bash
+   npm run format:check
    npm run lint
    npm run lint:eslint
    npm run test:unit
@@ -107,13 +109,13 @@ A few architecture rules matter for every change:
    npm run build
    ```
 
-5. **Format the files you touched** with Prettier (config in `.prettierrc.json`):
+5. **Format your changes** with Prettier (config in `.prettierrc.json`). CI fails if any file isn't formatted:
 
    ```bash
-   npx prettier --write path/to/changed-file.tsx
+   npm run format
    ```
 
-   Please format only the files you changed, so your diff stays easy to review.
+   Most editors can also format on save with the Prettier extension.
 
 6. **Update the docs.** If users will notice the change, add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) (in *Features Added* or *Bugs Fixed*), and update the [User Guide](USER_GUIDE.md) if a feature's behaviour changed.
 

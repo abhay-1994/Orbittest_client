@@ -37,6 +37,9 @@ jobs:
         run: npm audit --audit-level=high
         continue-on-error: true
 
+      - name: Check formatting (Prettier)
+        run: npm run format:check
+
       - name: Typecheck
         run: npm run lint
 
