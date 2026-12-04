@@ -132,11 +132,13 @@ async function buildDispatcher(opts, vus) {
   const connections = Math.max(4, Math.min(vus, 512));
   const hasConnect = Object.keys(connect).length > 0;
   if (opts.proxyUrl) {
-    return new ProxyAgent(
-      hasConnect
-        ? { uri: opts.proxyUrl, requestTls: connect, connections }
-        : { uri: opts.proxyUrl, connections }
-    );
+    // proxyTunnel: false — plain-http requests go to the proxy as ordinary requests (see chooseDispatcher).
+    return new ProxyAgent({
+      uri: opts.proxyUrl,
+      proxyTunnel: false,
+      connections,
+      ...(hasConnect ? { requestTls: connect } : {})
+    });
   }
   return new Agent({ connect, connections, pipelining: 1 });
 }

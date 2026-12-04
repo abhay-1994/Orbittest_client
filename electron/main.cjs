@@ -135,8 +135,11 @@ async function chooseDispatcher(hostname, insecure) {
 
   const { Agent, ProxyAgent } = require("undici");
   const hasConnect = Object.keys(connect).length > 0;
+  // proxyTunnel: false sends plain-http requests to the proxy as ordinary requests, as browsers do;
+  // undici's default wraps them in a CONNECT tunnel, which capturing proxies (Beacon, Charles) can't
+  // read and which proxies that only allow CONNECT to port 443 refuse. HTTPS still tunnels.
   const dispatcher = proxy
-    ? new ProxyAgent(hasConnect ? { uri: proxy, requestTls: connect } : { uri: proxy })
+    ? new ProxyAgent({ uri: proxy, proxyTunnel: false, ...(hasConnect ? { requestTls: connect } : {}) })
     : new Agent({ connect });
   dispatcherCache.set(key, dispatcher);
   return dispatcher;
