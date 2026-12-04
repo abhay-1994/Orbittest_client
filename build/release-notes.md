@@ -42,6 +42,7 @@ One recorded `GET /users/1` now answers `/users/2`, `/users/42`, and so on, echo
 - Binary responses (PDFs, images, zip files) are no longer corrupted when you download them.
 - The Console drawer now reaches the bottom of the window.
 - Ghost now applies the configured latency, handles malformed requests without crashing, and is hardened against a stored-XSS issue in its dashboard.
+- Stopping Beacon no longer hangs while a WebSocket or HTTPS connection is still open.
 
 ---
 

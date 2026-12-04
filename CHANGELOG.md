@@ -103,6 +103,15 @@ Post-Run scripts commonly capture a login token with `ot.setEnvVar("token", …)
 - Signing secrets that aren't configured are no longer passed to electron-builder as empty strings (an empty `CSC_LINK` was read as a path and could fail the macOS build). macOS builds now also produce the `zip` that the auto-updater needs.
 - The release workflow checks that the pushed tag matches the version in `package.json` before building anything.
 
+**Beacon — stopping capture could hang**
+- **Stop** could wait forever while a WebSocket or HTTPS tunnel was still open. Node's `closeAllConnections()` doesn't reach sockets that have been handed off to a tunnel or an upgrade, yet the server keeps waiting for them to close. Beacon now tracks every connection it accepts and closes all of them on stop. This also made the backend smoke test hang on Linux CI.
+
+**Surge — run history writes could collide**
+- A run finishing at the same moment as a report import (or a history clear) could make one of them fail with `ENOENT`, or silently drop a run, because each write rewrote the whole history file through the same temporary file. Changes to the history store now run one at a time.
+
+**CI**
+- The smoke test now exits on its own once every check has run, and reports any handle still open instead of waiting on it. CI and release jobs have time limits, so a hung step fails the run in minutes instead of holding a runner for hours.
+
 **Beacon dashboard and script editor — React rendering issues**
 - The Beacon dashboard's endpoint table defined its sortable column headers as components *inside* the render function, so React rebuilt them on every render. They are now regular top-level components. The status donut no longer mutates a variable from inside a render-time callback, and the Pre-Run / Post-Run code editor no longer uses memoization that the React compiler had to skip. All three were flagged by ESLint, which now passes with no errors.
 
