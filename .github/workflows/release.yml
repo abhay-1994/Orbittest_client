@@ -1,29 +1,77 @@
 name: Release
 
-# Tag a commit (e.g. `git tag v1.0.1 && git push --tags`) to build installers for all
-# three desktop platforms and publish them to a GitHub Release that electron-updater reads.
+# Push a version tag (e.g. `git tag -a v1.3.0 -m "…" && git push origin v1.3.0`) to build the
+# Windows, macOS and Linux installers and publish them.
+#
+#   1. prepare  — checks the tag matches package.json, then creates ONE draft release in the
+#                 releases repo (avoids the race where every platform job created its own draft).
+#   2. build    — each platform builds its installer and uploads it into that draft.
+#   3. publish  — publishes the draft only if the Windows installer and its auto-update manifest
+#                 (latest.yml) made it, then creates the matching release on this source repo.
+#                 Until then the release stays a draft, so existing users are never offered a
+#                 half-finished update. Missing macOS/Linux builds are reported as warnings.
+#
+# Installers live in the separate `orbittest-client-releases` repo (the `publish` block in
+# package.json) because the in-app auto-updater reads from there. The default GITHUB_TOKEN can't
+# write to another repo, so RELEASE_TOKEN must be a PAT with Contents: read & write on it.
 on:
   push:
     tags:
       - "v*"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASES_REPO: abhay-1994/orbittest-client-releases
+
 jobs:
-  release:
+  prepare:
+    name: Prepare draft release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Check the tag matches package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${version}."
+            exit 1
+          fi
+
+      - name: Create the draft release in the releases repo
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" --repo "${RELEASES_REPO}" > /dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists in ${RELEASES_REPO}; reusing it."
+          else
+            gh release create "${GITHUB_REF_NAME}" --repo "${RELEASES_REPO}" --draft \
+              --title "Orbittest_Client ${GITHUB_REF_NAME}" --notes-file build/release-notes.md
+          fi
+
+  build:
+    name: Build (${{ matrix.os }})
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version-file: .nvmrc
           cache: npm
 
       - name: Install dependencies
@@ -32,15 +80,8 @@ jobs:
       - name: Build renderer
         run: npm run build
 
-      - name: Build & publish installer
-        # electron-builder publishes to the GitHub Release for this tag.
-        # The installers go to the separate `orbittest-client-releases` repo (see the
-        # `publish` block in package.json), so the default GITHUB_TOKEN — scoped to THIS
-        # repo only — can't write there. RELEASE_TOKEN must be a PAT (classic: `repo`,
-        # or fine-grained: Contents: Read and write on orbittest-client-releases).
-        # Signing is applied automatically when the relevant secrets are set
-        # (CSC_LINK / CSC_KEY_PASSWORD, and APPLE_* for macOS notarization).
-        run: npx electron-builder --publish always
+      - name: Build installer and upload it to the draft release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -48,3 +89,55 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # A secret that isn't configured arrives as an empty string. electron-builder reads an
+          # empty CSC_LINK as a path (the working directory) and fails, so drop empty signing
+          # variables and build unsigned instead.
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then unset "${name}"; fi
+          done
+          if [ -z "${CSC_LINK:-}" ]; then export CSC_IDENTITY_AUTO_DISCOVERY=false; fi
+          npx electron-builder --publish always
+
+  publish:
+    name: Publish release
+    needs: build
+    # Run even when one platform failed: the Windows check below decides whether to publish.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release on this (source) repo
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Publish the installers
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          assets="$(gh release view "${GITHUB_REF_NAME}" --repo "${RELEASES_REPO}" --json assets --jq '.assets[].name')"
+          echo "Uploaded assets:"
+          echo "${assets}"
+          if ! grep -qx 'latest.yml' <<< "${assets}" || ! grep -qx 'orbittest_client.exe' <<< "${assets}"; then
+            echo "::error::The Windows installer or latest.yml is missing, so ${GITHUB_REF_NAME} stays a draft and no update is offered."
+            exit 1
+          fi
+          grep -qx 'latest-mac.yml' <<< "${assets}" || echo "::warning::No macOS build was uploaded for ${GITHUB_REF_NAME}."
+          grep -qx 'latest-linux.yml' <<< "${assets}" || echo "::warning::No Linux build was uploaded for ${GITHUB_REF_NAME}."
+          gh release edit "${GITHUB_REF_NAME}" --repo "${RELEASES_REPO}" --draft=false --latest
+
+      - name: Create the release on the source repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "> **Download:** installers for ${GITHUB_REF_NAME} are on the [releases page](https://github.com/${RELEASES_REPO}/releases/tag/${GITHUB_REF_NAME}). Installed copies update automatically."
+            echo
+            cat build/release-notes.md
+          } > "${RUNNER_TEMP}/notes.md"
+          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --notes-file "${RUNNER_TEMP}/notes.md"
+          else
+            gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --verify-tag --latest \
+              --title "Orbittest_Client ${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/notes.md"
+          fi
