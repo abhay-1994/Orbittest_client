@@ -85,10 +85,15 @@ Grab the latest installer from the [**Releases**](https://github.com/abhay-1994/
 
 | Platform | File | |
 |---|---|---|
-| 🪟 **Windows** | `orbittest_client.exe` | [Download ⬇️](https://github.com/abhay-1994/Orbittest_client/releases/latest) |
-| 🍎 **macOS** / 🐧 **Linux** | — | [Build from source](#-build-from-source) |
+| 🪟 **Windows** | `orbittest_client.exe` | [Download ⬇️](https://github.com/abhay-1994/Orbittest_client/releases/latest/download/orbittest_client.exe) |
+| 🍎 **macOS** (Apple Silicon) | `Orbittest_Client-<version>-arm64.dmg` | [Latest release ⬇️](https://github.com/abhay-1994/Orbittest_client/releases/latest) |
+| 🐧 **Linux** | `Orbittest_Client-<version>.AppImage` | [Latest release ⬇️](https://github.com/abhay-1994/Orbittest_client/releases/latest) |
 
-> The app **auto-updates** — once installed, it checks GitHub Releases and installs new versions in the background.
+> **macOS:** the app isn't signed with an Apple Developer ID yet, so macOS blocks the first launch. Open **System Settings → Privacy & Security** and click **Open Anyway**. If macOS says the app "is damaged", run `xattr -cr /Applications/Orbittest_Client.app` once. On an Intel Mac, [build from source](#-build-from-source).
+>
+> **Linux:** make the AppImage executable (`chmod +x Orbittest_Client-*.AppImage`), then run it.
+
+> The app **auto-updates** on Windows and Linux: it checks GitHub Releases and installs new versions in the background. On macOS, auto-update needs a signed app, so download new versions from the Releases page for now.
 
 ---
 
