@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { computeSlo, evaluateAlert, runPulsarOnce, schemaDrift, summarizePulsar, type SendResult } from "./pulsar";
+import {
+  computeSlo,
+  evaluateAlert,
+  runPulsarOnce,
+  schemaDrift,
+  summarizePulsar,
+  type SendResult
+} from "./pulsar";
 import type { ApiRequest, HistoryItem, Pulsar, PulsarRun, Workspace } from "../vite-env";
 
 function req(partial: Partial<ApiRequest>): ApiRequest {
@@ -48,7 +55,16 @@ const pulsar = (over: Partial<Pulsar> = {}): Pulsar => ({
 });
 
 const okItem = (durationMs: number, status = 200): HistoryItem =>
-  ({ status, statusText: "OK", ok: status < 400, headers: {}, body: {}, rawBody: "{}", durationMs, sizeBytes: 2 } as HistoryItem);
+  ({
+    status,
+    statusText: "OK",
+    ok: status < 400,
+    headers: {},
+    body: {},
+    rawBody: "{}",
+    durationMs,
+    sizeBytes: 2
+  }) as HistoryItem;
 
 describe("runPulsarOnce", () => {
   it("runs every request in the collection and records statuses + durations", async () => {
@@ -77,8 +93,14 @@ describe("runPulsarOnce", () => {
   });
 
   it("counts failing assertions from test scripts", async () => {
-    const reqWithTest = req({ id: "r1", testScript: 'ot.test("is 200", () => ot.expect(ot.response.status).toBe(200));' });
-    const ws = { ...workspace, collections: [{ id: "c1", name: "API", variables: [], requests: [reqWithTest] }] } as unknown as Workspace;
+    const reqWithTest = req({
+      id: "r1",
+      testScript: 'ot.test("is 200", () => ot.expect(ot.response.status).toBe(200));'
+    });
+    const ws = {
+      ...workspace,
+      collections: [{ id: "c1", name: "API", variables: [], requests: [reqWithTest] }]
+    } as unknown as Workspace;
     const fail = await runPulsarOnce(ws, pulsar(), async () => ({ ok: true, item: okItem(10, 500) }));
     expect(fail.failedAssertions).toBe(1);
     expect(fail.ok).toBe(false);
@@ -101,8 +123,15 @@ describe("runPulsarOnce", () => {
   });
 
   it("captures a per-request breakdown (method/url/status/tests) for the drill-down", async () => {
-    const reqWithTest = req({ id: "r1", name: "Get user", testScript: 'ot.test("is 200", () => ot.expect(ot.response.status).toBe(200));' });
-    const ws = { ...workspace, collections: [{ id: "c1", name: "API", variables: [], requests: [reqWithTest] }] } as unknown as Workspace;
+    const reqWithTest = req({
+      id: "r1",
+      name: "Get user",
+      testScript: 'ot.test("is 200", () => ot.expect(ot.response.status).toBe(200));'
+    });
+    const ws = {
+      ...workspace,
+      collections: [{ id: "c1", name: "API", variables: [], requests: [reqWithTest] }]
+    } as unknown as Workspace;
     const run = await runPulsarOnce(ws, pulsar(), async () => ({ ok: true, item: okItem(42) }));
     expect(run.requestResults).toHaveLength(1);
     const rr = run.requestResults![0];
@@ -111,7 +140,11 @@ describe("runPulsarOnce", () => {
   });
 
   it("flags secrets found in a response", async () => {
-    const leaky = { ...okItem(10), body: { token: "eyJabc.def.ghi" }, rawBody: '{"token":"eyJabc.def.ghi"}' } as HistoryItem;
+    const leaky = {
+      ...okItem(10),
+      body: { token: "eyJabc.def.ghi" },
+      rawBody: '{"token":"eyJabc.def.ghi"}'
+    } as HistoryItem;
     const run = await runPulsarOnce(workspace, pulsar(), async () => ({ ok: true, item: leaky }));
     expect(run.secrets).toContain("JWT");
   });
@@ -119,8 +152,32 @@ describe("runPulsarOnce", () => {
 
 describe("summarizePulsar", () => {
   const runs: PulsarRun[] = [
-    { pulsarId: "p", ts: 1, durationMs: 10, ok: true, requests: 2, failedRequests: 0, passedAssertions: 2, failedAssertions: 0, statuses: [200, 200], durations: [100, 200], source: "app" },
-    { pulsarId: "p", ts: 2, durationMs: 10, ok: false, requests: 2, failedRequests: 1, passedAssertions: 1, failedAssertions: 0, statuses: [200, 500], durations: [120, 300], source: "app" }
+    {
+      pulsarId: "p",
+      ts: 1,
+      durationMs: 10,
+      ok: true,
+      requests: 2,
+      failedRequests: 0,
+      passedAssertions: 2,
+      failedAssertions: 0,
+      statuses: [200, 200],
+      durations: [100, 200],
+      source: "app"
+    },
+    {
+      pulsarId: "p",
+      ts: 2,
+      durationMs: 10,
+      ok: false,
+      requests: 2,
+      failedRequests: 1,
+      passedAssertions: 1,
+      failedAssertions: 0,
+      statuses: [200, 500],
+      durations: [120, 300],
+      source: "app"
+    }
   ];
   it("computes uptime, error rate, and p95", () => {
     const s = summarizePulsar(runs);
@@ -134,8 +191,32 @@ describe("summarizePulsar", () => {
   it("separates uptime (availability) from test pass rate", () => {
     // Both requests succeeded (200) but one run failed an assertion: up but not passing.
     const assertionFail: PulsarRun[] = [
-      { pulsarId: "p", ts: 1, durationMs: 10, ok: false, requests: 1, failedRequests: 0, passedAssertions: 0, failedAssertions: 1, statuses: [200], durations: [50], source: "app" },
-      { pulsarId: "p", ts: 2, durationMs: 10, ok: true, requests: 1, failedRequests: 0, passedAssertions: 1, failedAssertions: 0, statuses: [200], durations: [60], source: "app" }
+      {
+        pulsarId: "p",
+        ts: 1,
+        durationMs: 10,
+        ok: false,
+        requests: 1,
+        failedRequests: 0,
+        passedAssertions: 0,
+        failedAssertions: 1,
+        statuses: [200],
+        durations: [50],
+        source: "app"
+      },
+      {
+        pulsarId: "p",
+        ts: 2,
+        durationMs: 10,
+        ok: true,
+        requests: 1,
+        failedRequests: 0,
+        passedAssertions: 1,
+        failedAssertions: 0,
+        statuses: [200],
+        durations: [60],
+        source: "app"
+      }
     ];
     const s = summarizePulsar(assertionFail);
     expect(s.uptimePct).toBe(100); // every request responded — service is up
@@ -149,8 +230,27 @@ describe("summarizePulsar", () => {
 
 describe("schemaDrift", () => {
   const runWith = (schema: Record<string, string>): PulsarRun => ({
-    pulsarId: "p", ts: 1, durationMs: 10, ok: true, requests: 1, failedRequests: 0, passedAssertions: 0, failedAssertions: 0, statuses: [200], durations: [50], source: "app",
-    schemas: [{ id: "r1", name: "Get user", schema: { type: "object", fields: Object.fromEntries(Object.entries(schema).map(([k, t]) => [k, { type: t }])) } }]
+    pulsarId: "p",
+    ts: 1,
+    durationMs: 10,
+    ok: true,
+    requests: 1,
+    failedRequests: 0,
+    passedAssertions: 0,
+    failedAssertions: 0,
+    statuses: [200],
+    durations: [50],
+    source: "app",
+    schemas: [
+      {
+        id: "r1",
+        name: "Get user",
+        schema: {
+          type: "object",
+          fields: Object.fromEntries(Object.entries(schema).map(([k, t]) => [k, { type: t }]))
+        }
+      }
+    ]
   });
   it("detects a field removed / type changed between runs", () => {
     const prev = runWith({ id: "number", name: "string", email: "string" });
@@ -168,7 +268,10 @@ describe("schemaDrift", () => {
   it("alerts on schema drift when enabled", () => {
     const prev = runWith({ id: "number" });
     const next = runWith({ id: "number", surprise: "string" });
-    const r = evaluateAlert([prev, next], pulsar({ alerts: { onAssertionFail: false, onSchemaDrift: true, channels: [] } }));
+    const r = evaluateAlert(
+      [prev, next],
+      pulsar({ alerts: { onAssertionFail: false, onSchemaDrift: true, channels: [] } })
+    );
     expect(r.breached).toBe(true);
     expect(r.reasons[0]).toMatch(/schema drift/);
   });
@@ -176,19 +279,39 @@ describe("schemaDrift", () => {
 
 describe("evaluateAlert", () => {
   const base = (over: Partial<PulsarRun>): PulsarRun => ({
-    pulsarId: "p", ts: 1, durationMs: 10, ok: true, requests: 1, failedRequests: 0, passedAssertions: 0, failedAssertions: 0, statuses: [200], durations: [100], source: "app", ...over
+    pulsarId: "p",
+    ts: 1,
+    durationMs: 10,
+    ok: true,
+    requests: 1,
+    failedRequests: 0,
+    passedAssertions: 0,
+    failedAssertions: 0,
+    statuses: [200],
+    durations: [100],
+    source: "app",
+    ...over
   });
   it("breaches on assertion/request failure when enabled", () => {
-    const r = evaluateAlert([base({ failedRequests: 1, ok: false })], pulsar({ alerts: { onAssertionFail: true, channels: [] } }));
+    const r = evaluateAlert(
+      [base({ failedRequests: 1, ok: false })],
+      pulsar({ alerts: { onAssertionFail: true, channels: [] } })
+    );
     expect(r.breached).toBe(true);
   });
   it("breaches when p95 exceeds the threshold", () => {
-    const r = evaluateAlert([base({ durations: [1200] })], pulsar({ alerts: { onAssertionFail: false, p95Ms: 500, channels: [] } }));
+    const r = evaluateAlert(
+      [base({ durations: [1200] })],
+      pulsar({ alerts: { onAssertionFail: false, p95Ms: 500, channels: [] } })
+    );
     expect(r.breached).toBe(true);
     expect(r.reasons[0]).toMatch(/p95/);
   });
   it("does not breach a healthy run", () => {
-    const r = evaluateAlert([base({})], pulsar({ alerts: { onAssertionFail: true, p95Ms: 500, errorRatePct: 10, channels: [] } }));
+    const r = evaluateAlert(
+      [base({})],
+      pulsar({ alerts: { onAssertionFail: true, p95Ms: 500, errorRatePct: 10, channels: [] } })
+    );
     expect(r.breached).toBe(false);
   });
   it("waits for N consecutive failing runs when failuresBeforeAlert is set", () => {
@@ -208,10 +331,27 @@ describe("evaluateAlert", () => {
 describe("computeSlo", () => {
   const now = 1_000_000_000_000;
   const at = (ageHours: number, over: Partial<PulsarRun>): PulsarRun => ({
-    pulsarId: "p", ts: now - ageHours * 3600_000, durationMs: 10, ok: true, requests: 1, failedRequests: 0, passedAssertions: 0, failedAssertions: 0, statuses: [200], durations: [100], source: "app", ...over
+    pulsarId: "p",
+    ts: now - ageHours * 3600_000,
+    durationMs: 10,
+    ok: true,
+    requests: 1,
+    failedRequests: 0,
+    passedAssertions: 0,
+    failedAssertions: 0,
+    statuses: [200],
+    durations: [100],
+    source: "app",
+    ...over
   });
   it("computes attainment and error budget within the window", () => {
-    const runs = [at(50, { failedRequests: 1 }), at(2, { failedRequests: 1, ok: false }), at(1, {}), at(0.5, {}), at(0.2, {})];
+    const runs = [
+      at(50, { failedRequests: 1 }),
+      at(2, { failedRequests: 1, ok: false }),
+      at(1, {}),
+      at(0.5, {}),
+      at(0.2, {})
+    ];
     // window 24h → 4 in-window runs, 1 down → 75% attainment vs 90% target → missed.
     const slo = computeSlo(runs, { targetPct: 90, windowHours: 24 }, now);
     expect(slo.total).toBe(4);

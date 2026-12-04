@@ -36,7 +36,14 @@ export function TerminalDrawer({ notify, onClose }: Props) {
   const [shellMenu, setShellMenu] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [height, dragHeight] = useResizable({ key: "terminal", initial: 320, min: 160, max: 640, axis: "y", invert: true });
+  const [height, dragHeight] = useResizable({
+    key: "terminal",
+    initial: 320,
+    min: 160,
+    max: 640,
+    axis: "y",
+    invert: true
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const shellMenuRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef(activeId);
@@ -81,7 +88,9 @@ export function TerminalDrawer({ notify, onClose }: Props) {
       setMetas(existing);
       if (existing.length) {
         const remembered = getActiveId();
-        setActive(existing.some((meta) => meta.id === remembered) ? remembered : existing[existing.length - 1].id);
+        setActive(
+          existing.some((meta) => meta.id === remembered) ? remembered : existing[existing.length - 1].id
+        );
       } else if (info.ok) {
         void createTerminal();
       } else {
@@ -131,7 +140,10 @@ export function TerminalDrawer({ notify, onClose }: Props) {
   // Follow live theme/accent changes (Settings applies them as root CSS vars).
   useEffect(() => {
     const observer = new MutationObserver(() => refreshTheme());
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme"] });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style", "data-theme"]
+    });
     return () => observer.disconnect();
   }, []);
 
@@ -198,7 +210,12 @@ export function TerminalDrawer({ notify, onClose }: Props) {
         </div>
         {/* Outside the scrollable tab strip so the + / shell menu never scroll away or clip. */}
         <div className="term-new" ref={shellMenuRef}>
-          <button className="icon-btn" disabled={busy || Boolean(engineError)} title="New terminal" onClick={() => void createTerminal()}>
+          <button
+            className="icon-btn"
+            disabled={busy || Boolean(engineError)}
+            title="New terminal"
+            onClick={() => void createTerminal()}
+          >
             <Plus size={14} />
           </button>
           <button
@@ -221,14 +238,19 @@ export function TerminalDrawer({ notify, onClose }: Props) {
                   title={shell.path}
                 >
                   {shell.label}
-                  {shell.id === shellsInfo.defaultShellId && <span className="term-shell-default">default</span>}
+                  {shell.id === shellsInfo.defaultShellId && (
+                    <span className="term-shell-default">default</span>
+                  )}
                 </button>
               ))}
             </div>
           )}
         </div>
         {shellsInfo?.claude && (
-          <span className="term-claude" title="Claude Code CLI found on PATH — run `claude` to work on your collections with AI">
+          <span
+            className="term-claude"
+            title="Claude Code CLI found on PATH — run `claude` to work on your collections with AI"
+          >
             <Sparkles size={12} /> Claude Code — type <code>claude</code>
           </span>
         )}
@@ -241,7 +263,9 @@ export function TerminalDrawer({ notify, onClose }: Props) {
         <div className="term-container" ref={containerRef} />
         {activeMeta?.exited && (
           <div className="term-exited">
-            <span>Session ended{activeMeta.exitCode == null ? "" : ` (exit code ${activeMeta.exitCode})`}.</span>
+            <span>
+              Session ended{activeMeta.exitCode == null ? "" : ` (exit code ${activeMeta.exitCode})`}.
+            </span>
             <button onClick={() => void restartActive()}>
               <RotateCcw size={13} /> Restart
             </button>

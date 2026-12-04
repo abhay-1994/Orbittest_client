@@ -25,16 +25,21 @@ export function flattenSchema(node: SchemaNode | null | undefined, prefix = ""):
 /** A canonical signature string so identical shapes group together. */
 export function schemaSignature(node: SchemaNode | null | undefined): string {
   if (!node) return "∅ (non-JSON / empty)";
-  return [...flattenSchema(node).entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([path, type]) => `${path}:${type}`)
-    .join("|") || node.type;
+  return (
+    [...flattenSchema(node).entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([path, type]) => `${path}:${type}`)
+      .join("|") || node.type
+  );
 }
 
 export type ShapeDiff = { added: string[]; removed: string[]; changed: string[] };
 
 /** Field-level difference of `other` relative to a `reference` shape. */
-export function diffShape(reference: SchemaNode | null | undefined, other: SchemaNode | null | undefined): ShapeDiff {
+export function diffShape(
+  reference: SchemaNode | null | undefined,
+  other: SchemaNode | null | undefined
+): ShapeDiff {
   const ref = flattenSchema(reference);
   const oth = flattenSchema(other);
   const added: string[] = [];
@@ -62,7 +67,9 @@ export type ConsistencyReport = {
  * Analyse the response shapes of a run. Inputs are (iteration index, response schema) pairs.
  * Returns the shape groups, the majority shape, and a field-level diff for each divergent row.
  */
-export function analyzeConsistency(items: Array<{ index: number; schema: SchemaNode | null }>): ConsistencyReport {
+export function analyzeConsistency(
+  items: Array<{ index: number; schema: SchemaNode | null }>
+): ConsistencyReport {
   const bySig = new Map<string, number[]>();
   const schemaBySig = new Map<string, SchemaNode | null>();
   for (const { index, schema } of items) {
@@ -82,7 +89,10 @@ export function analyzeConsistency(items: Array<{ index: number; schema: SchemaN
   const divergent = groups
     .slice(1)
     .flatMap((group) =>
-      group.indices.map((index) => ({ index, diff: diffShape(majoritySchema, schemaBySig.get(group.signature) ?? null) }))
+      group.indices.map((index) => ({
+        index,
+        diff: diffShape(majoritySchema, schemaBySig.get(group.signature) ?? null)
+      }))
     )
     .sort((a, b) => a.index - b.index);
 

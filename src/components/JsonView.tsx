@@ -5,7 +5,8 @@ type Token = { text: string; kind: string };
 /** Tokenize one line of pretty-printed JSON for syntax coloring. */
 function tokenizeLine(line: string): Token[] {
   const tokens: Token[] = [];
-  const pattern = /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+\.?\d*(?:[eE][+-]?\d+)?)|\b(true|false)\b|\b(null)\b|([{}[\],:])|(\s+)|(.)/g;
+  const pattern =
+    /("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+\.?\d*(?:[eE][+-]?\d+)?)|\b(true|false)\b|\b(null)\b|([{}[\],:])|(\s+)|(.)/g;
   let match: RegExpExecArray | null;
   while ((match = pattern.exec(line))) {
     if (match[1] !== undefined) {
@@ -47,7 +48,9 @@ export function JsonView({ text, highlight = true }: { text: string; highlight?:
         {clipped > 0 && (
           <div className="json-line">
             <span className="json-gutter">…</span>
-            <span className="json-code j-plain">… {clipped.toLocaleString()} more line(s) — use Raw or copy to see everything</span>
+            <span className="json-code j-plain">
+              … {clipped.toLocaleString()} more line(s) — use Raw or copy to see everything
+            </span>
           </div>
         )}
       </pre>

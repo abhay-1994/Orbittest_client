@@ -39,14 +39,26 @@ function ScoreGauge({ score }: { score: number }) {
   );
 }
 
-export function InsightsPanel({ history, response, onSelectHistory, onViewDrift, onViewAllHistory, onClose }: Props) {
+export function InsightsPanel({
+  history,
+  response,
+  onSelectHistory,
+  onViewDrift,
+  onViewAllHistory,
+  onClose
+}: Props) {
   const [showScoreDetails, setShowScoreDetails] = useState(false);
   const [showScanReport, setShowScanReport] = useState(false);
 
   const score = useMemo(() => computeOrbitScore(history), [history]);
 
   const previousRun = useMemo(
-    () => (response ? history.find((item) => item.requestId === response.requestId && item.id !== response.id && !item.error) : null),
+    () =>
+      response
+        ? history.find(
+            (item) => item.requestId === response.requestId && item.id !== response.id && !item.error
+          )
+        : null,
     [history, response]
   );
 
@@ -104,8 +116,8 @@ export function InsightsPanel({ history, response, onSelectHistory, onViewDrift,
           </button>
           {showScoreDetails && (
             <p className="card-note">
-              Computed from {score.sampleSize || "no"} recorded run(s): reliability (2xx/3xx rate) weighs 50%, schema stability
-              (runs without drift) 30%, and speed (full marks under 300 ms) 20%.
+              Computed from {score.sampleSize || "no"} recorded run(s): reliability (2xx/3xx rate) weighs 50%,
+              schema stability (runs without drift) 30%, and speed (full marks under 300 ms) 20%.
             </p>
           )}
         </section>
@@ -127,8 +139,12 @@ export function InsightsPanel({ history, response, onSelectHistory, onViewDrift,
               </div>
               <div className="drift-chips">
                 <span className={`chip ${driftCounts.added ? "added" : ""}`}>{driftCounts.added} Added</span>
-                <span className={`chip ${driftCounts.removed ? "removed" : ""}`}>{driftCounts.removed} Removed</span>
-                <span className={`chip ${driftCounts.modified ? "modified" : ""}`}>{driftCounts.modified} Modified</span>
+                <span className={`chip ${driftCounts.removed ? "removed" : ""}`}>
+                  {driftCounts.removed} Removed
+                </span>
+                <span className={`chip ${driftCounts.modified ? "modified" : ""}`}>
+                  {driftCounts.modified} Modified
+                </span>
               </div>
               <button className="card-button" onClick={onViewDrift} disabled={!response}>
                 View Changes
@@ -146,7 +162,9 @@ export function InsightsPanel({ history, response, onSelectHistory, onViewDrift,
               <div className={`card-status ${findings.length ? "warn" : "ok"}`}>
                 {findings.length ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
                 <div>
-                  <strong>{findings.length ? `${findings.length} potential secret(s)` : "No secrets detected"}</strong>
+                  <strong>
+                    {findings.length ? `${findings.length} potential secret(s)` : "No secrets detected"}
+                  </strong>
                   <small>Scanned response, headers &amp; URL</small>
                 </div>
               </div>
@@ -163,7 +181,9 @@ export function InsightsPanel({ history, response, onSelectHistory, onViewDrift,
                       </div>
                     ))
                   ) : (
-                    <p className="card-note">Last scan found no bearer tokens, JWTs, AWS keys, private keys, or password-like values.</p>
+                    <p className="card-note">
+                      Last scan found no bearer tokens, JWTs, AWS keys, private keys, or password-like values.
+                    </p>
                   )}
                 </div>
               )}

@@ -169,8 +169,12 @@ function normalizeRule(rule) {
   return {
     id: String(rule?.id || `r_${Math.random().toString(36).slice(2)}`),
     enabled: rule?.enabled !== false,
-    host: String(rule?.host || "").trim().toLowerCase(),
-    method: String(rule?.method || "").trim().toUpperCase(),
+    host: String(rule?.host || "")
+      .trim()
+      .toLowerCase(),
+    method: String(rule?.method || "")
+      .trim()
+      .toUpperCase(),
     urlContains: String(rule?.urlContains || "").trim(),
     stage
   };
@@ -183,7 +187,13 @@ function ruleMatches(rule, req) {
     if (!ok) return false;
   }
   if (rule.method && rule.method !== String(req.method || "").toUpperCase()) return false;
-  if (rule.urlContains && !String(req.url || "").toLowerCase().includes(rule.urlContains.toLowerCase())) return false;
+  if (
+    rule.urlContains &&
+    !String(req.url || "")
+      .toLowerCase()
+      .includes(rule.urlContains.toLowerCase())
+  )
+    return false;
   return true;
 }
 
@@ -274,7 +284,11 @@ function clampNum(v, min, max, dflt) {
 function normalizeChaosAction(action) {
   const type = CHAOS_ACTION_TYPES.has(action?.type) ? action.type : "latency";
   if (type === "latency") {
-    return { type, delayMs: clampNum(action?.delayMs, 0, 60000, 1000), jitterMs: clampNum(action?.jitterMs, 0, 60000, 0) };
+    return {
+      type,
+      delayMs: clampNum(action?.delayMs, 0, 60000, 1000),
+      jitterMs: clampNum(action?.jitterMs, 0, 60000, 0)
+    };
   }
   if (type === "error") {
     return {
@@ -285,7 +299,12 @@ function normalizeChaosAction(action) {
   }
   if (type === "corrupt") {
     const mode = action?.mode === "flip" ? "flip" : "truncate";
-    return { type, mode, bytes: clampNum(action?.bytes, 0, MAX_BODY_CAP, 32), percent: clampNum(action?.percent, 0, 100, 10) };
+    return {
+      type,
+      mode,
+      bytes: clampNum(action?.bytes, 0, MAX_BODY_CAP, 32),
+      percent: clampNum(action?.percent, 0, 100, 10)
+    };
   }
   return { type: "drop" };
 }
@@ -294,8 +313,12 @@ function normalizeChaosRule(rule) {
   return {
     id: String(rule?.id || `c_${Math.random().toString(36).slice(2)}`),
     enabled: rule?.enabled !== false,
-    host: String(rule?.host || "").trim().toLowerCase(),
-    method: String(rule?.method || "").trim().toUpperCase(),
+    host: String(rule?.host || "")
+      .trim()
+      .toLowerCase(),
+    method: String(rule?.method || "")
+      .trim()
+      .toUpperCase(),
     urlContains: String(rule?.urlContains || "").trim(),
     probabilityPct: clampNum(rule?.probabilityPct, 0, 100, 100),
     action: normalizeChaosAction(rule?.action)
@@ -445,8 +468,12 @@ function newAcc() {
 
 // Match a host against a pattern: exact ("api.example.com") or wildcard ("*.example.com").
 function hostMatchesPattern(host, pattern) {
-  const p = String(pattern || "").trim().toLowerCase();
-  const h = String(host || "").toLowerCase().replace(/:\d+$/, "");
+  const p = String(pattern || "")
+    .trim()
+    .toLowerCase();
+  const h = String(host || "")
+    .toLowerCase()
+    .replace(/:\d+$/, "");
   if (!p) return false;
   if (p === h) return true;
   if (p.startsWith("*.")) {
@@ -567,7 +594,12 @@ function fetchCert(uri) {
 function topOfSentChain(peer) {
   let top = peer;
   let guard = 0;
-  while (top.issuerCertificate && top.issuerCertificate.raw && top.issuerCertificate.fingerprint !== top.fingerprint && guard++ < 10) {
+  while (
+    top.issuerCertificate &&
+    top.issuerCertificate.raw &&
+    top.issuerCertificate.fingerprint !== top.fingerprint &&
+    guard++ < 10
+  ) {
     top = top.issuerCertificate;
   }
   return top;
@@ -616,15 +648,18 @@ function resolveAia(host, port) {
       aiaCache.set(key, list || []);
       resolve();
     };
-    const socket = tls.connect({ host, port, servername: host, rejectUnauthorized: false, timeout: 6000 }, async () => {
-      try {
-        finish(await collectIntermediates(socket.getPeerCertificate(true)));
-      } catch {
-        finish([]);
-      } finally {
-        socket.destroy();
+    const socket = tls.connect(
+      { host, port, servername: host, rejectUnauthorized: false, timeout: 6000 },
+      async () => {
+        try {
+          finish(await collectIntermediates(socket.getPeerCertificate(true)));
+        } catch {
+          finish([]);
+        } finally {
+          socket.destroy();
+        }
       }
-    });
+    );
     socket.on("error", () => finish([]));
     socket.on("timeout", () => {
       socket.destroy();
@@ -752,7 +787,8 @@ function parseWsFrames(buf) {
       if (p + 8 > buf.length) break;
       const big = buf.readBigUInt64BE(p);
       p += 8;
-      if (big > BigInt(Number.MAX_SAFE_INTEGER)) return { messages, rest: buf.subarray(offset), overflow: true };
+      if (big > BigInt(Number.MAX_SAFE_INTEGER))
+        return { messages, rest: buf.subarray(offset), overflow: true };
       len = Number(big);
     }
     let maskKey = null;
@@ -852,7 +888,11 @@ function makeWsSniffer(entry, dir) {
         kind: msg.kind,
         ts: Date.now(),
         bytes: msg.payload.length,
-        text: isText ? msg.payload.toString("utf8").slice(0, 64 * 1024) : msg.kind === "close" || msg.kind === "ping" || msg.kind === "pong" ? msg.payload.toString("utf8").slice(0, 256) : `[binary ${msg.payload.length} bytes]`
+        text: isText
+          ? msg.payload.toString("utf8").slice(0, 64 * 1024)
+          : msg.kind === "close" || msg.kind === "ping" || msg.kind === "pong"
+            ? msg.payload.toString("utf8").slice(0, 256)
+            : `[binary ${msg.payload.length} bytes]`
       });
       entry.durationMs = Date.now() - entry.ts;
     }
@@ -900,7 +940,15 @@ function onUpgrade(req, clientSocket, head) {
   }
 
   const url = `${scheme}://${displayHost}${reqPath}`;
-  const entry = makeWsEntry({ scheme, host, displayHost, reqPath, url, decrypted, reqHeaders: filterHeaders(req.headers) });
+  const entry = makeWsEntry({
+    scheme,
+    host,
+    displayHost,
+    reqPath,
+    url,
+    decrypted,
+    reqHeaders: filterHeaders(req.headers)
+  });
 
   const connectOpts = { host, port };
   const transport = scheme === "wss" ? tls : net;
@@ -1035,7 +1083,12 @@ function forwardCapture(opts) {
   // missing intermediate (no request body to replay). This transparently fixes servers that ship
   // an incomplete chain — exactly what the browser does — while keeping verification on.
   const canRetryWithAia = (err) =>
-    scheme === "https" && verifyUpstream && !retried && !aiaCache.has(key) && TLS_VERIFY_CODES.has(err.code) && !requestHasBody(clientReq);
+    scheme === "https" &&
+    verifyUpstream &&
+    !retried &&
+    !aiaCache.has(key) &&
+    TLS_VERIFY_CODES.has(err.code) &&
+    !requestHasBody(clientReq);
 
   const onError = (err) => {
     if (canRetryWithAia(err)) {
@@ -1097,7 +1150,13 @@ function sendUpstreamBuffered({ scheme, host, port, method, path: reqPath, heade
     const go = () => {
       let req;
       const onErr = (err) => {
-        if (scheme === "https" && verifyUpstream && !retried && !aiaCache.has(key) && TLS_VERIFY_CODES.has(err.code)) {
+        if (
+          scheme === "https" &&
+          verifyUpstream &&
+          !retried &&
+          !aiaCache.has(key) &&
+          TLS_VERIFY_CODES.has(err.code)
+        ) {
           retried = true;
           resolveAia(host, port)
             .then(() => (caListFor(key) ? go() : finish({ error: upstreamErrorMessage(err) })))
@@ -1201,12 +1260,33 @@ async function forwardCaptureBuffered(opts) {
 
   // 2. Request-stage breakpoint.
   if (matchBreakpoint("request", { method, url, host: displayHost })) {
-    const d = await awaitDecision({ stage: "request", method, url, host: displayHost, reqHeaders, reqBody, decrypted: Boolean(decrypted) });
+    const d = await awaitDecision({
+      stage: "request",
+      method,
+      url,
+      host: displayHost,
+      reqHeaders,
+      reqBody,
+      decrypted: Boolean(decrypted)
+    });
     if (d.action === "abort") {
       const status = Number.isInteger(d.status) ? d.status : 502;
       if (!clientRes.headersSent) clientRes.writeHead(status, { "content-type": "text/plain" });
       clientRes.end(d.resBody != null ? String(d.resBody) : "Beacon: request aborted at breakpoint.");
-      recordBuffered({ startedAt, method, url, scheme: scheme0, displayHost, reqHeaders, reqBody, reqBytes: reqAcc.length, reqTruncated, decrypted, status, error: "Aborted at breakpoint" });
+      recordBuffered({
+        startedAt,
+        method,
+        url,
+        scheme: scheme0,
+        displayHost,
+        reqHeaders,
+        reqBody,
+        reqBytes: reqAcc.length,
+        reqTruncated,
+        decrypted,
+        status,
+        error: "Aborted at breakpoint"
+      });
       return;
     }
     if (d.method) method = String(d.method).toUpperCase();
@@ -1244,11 +1324,32 @@ async function forwardCaptureBuffered(opts) {
   const bodyBuf = reqBody ? Buffer.from(reqBody, "utf8") : null;
 
   // 3. Forward upstream and buffer the response.
-  const up = await sendUpstreamBuffered({ scheme, host, port, method, path: `${target.pathname}${target.search}` || "/", headers: reqHeaders, bodyBuf });
+  const up = await sendUpstreamBuffered({
+    scheme,
+    host,
+    port,
+    method,
+    path: `${target.pathname}${target.search}` || "/",
+    headers: reqHeaders,
+    bodyBuf
+  });
   if (up.error) {
     if (!clientRes.headersSent) clientRes.writeHead(502, { "content-type": "text/plain" });
     clientRes.end(`Beacon: upstream error — ${up.error}`);
-    recordBuffered({ startedAt, method, url: target.toString(), scheme, displayHost: target.host, reqHeaders, reqBody, reqBytes: bodyBuf ? bodyBuf.length : 0, reqTruncated, decrypted, status: 0, error: up.error });
+    recordBuffered({
+      startedAt,
+      method,
+      url: target.toString(),
+      scheme,
+      displayHost: target.host,
+      reqHeaders,
+      reqBody,
+      reqBytes: bodyBuf ? bodyBuf.length : 0,
+      reqTruncated,
+      decrypted,
+      status: 0,
+      error: up.error
+    });
     return;
   }
 
@@ -1259,11 +1360,35 @@ async function forwardCaptureBuffered(opts) {
 
   // 4. Response-stage breakpoint.
   if (matchBreakpoint("response", { method, url: target.toString(), host: target.host })) {
-    const d = await awaitDecision({ stage: "response", method, url: target.toString(), host: target.host, status, resHeaders, resBody, decrypted: Boolean(decrypted) });
+    const d = await awaitDecision({
+      stage: "response",
+      method,
+      url: target.toString(),
+      host: target.host,
+      status,
+      resHeaders,
+      resBody,
+      decrypted: Boolean(decrypted)
+    });
     if (d.action === "abort") {
       if (!clientRes.headersSent) clientRes.writeHead(502, { "content-type": "text/plain" });
       clientRes.end("Beacon: response aborted at breakpoint.");
-      recordBuffered({ startedAt, method, url: target.toString(), scheme, displayHost: target.host, reqHeaders, reqBody, reqBytes: bodyBuf ? bodyBuf.length : 0, reqTruncated, decrypted, status: 0, error: "Response aborted at breakpoint", resHeaders, resBody });
+      recordBuffered({
+        startedAt,
+        method,
+        url: target.toString(),
+        scheme,
+        displayHost: target.host,
+        reqHeaders,
+        reqBody,
+        reqBytes: bodyBuf ? bodyBuf.length : 0,
+        reqTruncated,
+        decrypted,
+        status: 0,
+        error: "Response aborted at breakpoint",
+        resHeaders,
+        resBody
+      });
       return;
     }
     if (Number.isInteger(d.status)) status = d.status;
@@ -1423,7 +1548,15 @@ async function forwardChaos(opts) {
   for (const k of Object.keys(upHeaders)) if (k.toLowerCase() === "content-length") delete upHeaders[k];
   const bodyBuf = reqBody ? Buffer.from(reqBody, "utf8") : null;
 
-  const up = await sendUpstreamBuffered({ scheme, host, port, method, path: `${target.pathname}${target.search}` || "/", headers: upHeaders, bodyBuf });
+  const up = await sendUpstreamBuffered({
+    scheme,
+    host,
+    port,
+    method,
+    path: `${target.pathname}${target.search}` || "/",
+    headers: upHeaders,
+    bodyBuf
+  });
   if (up.error) {
     if (!clientRes.headersSent) clientRes.writeHead(502, { "content-type": "text/plain" });
     clientRes.end(`Beacon: upstream error — ${up.error}`);
@@ -1584,12 +1717,27 @@ function onRequest(clientReq, clientRes) {
   const url = target.toString();
   const bp = { method: clientReq.method, url, host: target.host };
   if (matchBreakpoint("request", bp) || matchBreakpoint("response", bp)) {
-    void forwardCaptureBuffered({ clientReq, clientRes, scheme: "http", displayHost: target.host, url, decrypted: false });
+    void forwardCaptureBuffered({
+      clientReq,
+      clientRes,
+      scheme: "http",
+      displayHost: target.host,
+      url,
+      decrypted: false
+    });
     return;
   }
   const chaosRule = rollChaos(bp);
   if (chaosRule) {
-    void forwardChaos({ clientReq, clientRes, scheme: "http", displayHost: target.host, url, decrypted: false, rule: chaosRule });
+    void forwardChaos({
+      clientReq,
+      clientRes,
+      scheme: "http",
+      displayHost: target.host,
+      url,
+      decrypted: false,
+      rule: chaosRule
+    });
     return;
   }
   forwardCapture({
@@ -1616,12 +1764,27 @@ function onDecryptedRequest(clientReq, clientRes) {
   const url = `https://${hostHeader || host}${clientReq.url}`;
   const bp = { method: clientReq.method, url, host: hostHeader || host };
   if (matchBreakpoint("request", bp) || matchBreakpoint("response", bp)) {
-    void forwardCaptureBuffered({ clientReq, clientRes, scheme: "https", displayHost: hostHeader || host, url, decrypted: true });
+    void forwardCaptureBuffered({
+      clientReq,
+      clientRes,
+      scheme: "https",
+      displayHost: hostHeader || host,
+      url,
+      decrypted: true
+    });
     return;
   }
   const chaosRule = rollChaos(bp);
   if (chaosRule) {
-    void forwardChaos({ clientReq, clientRes, scheme: "https", displayHost: hostHeader || host, url, decrypted: true, rule: chaosRule });
+    void forwardChaos({
+      clientReq,
+      clientRes,
+      scheme: "https",
+      displayHost: hostHeader || host,
+      url,
+      decrypted: true,
+      rule: chaosRule
+    });
     return;
   }
   forwardCapture({
@@ -1828,7 +1991,8 @@ function toHar() {
   const harEntries = [];
   for (const e of entries) {
     if (e.tunnel) continue;
-    const toPairs = (obj) => Object.entries(obj || {}).map(([name, value]) => ({ name, value: String(value) }));
+    const toPairs = (obj) =>
+      Object.entries(obj || {}).map(([name, value]) => ({ name, value: String(value) }));
     let queryString = [];
     try {
       queryString = [...new URL(e.url).searchParams].map(([name, value]) => ({ name, value }));
@@ -1848,7 +2012,10 @@ function toHar() {
       bodySize: e.reqBytes || 0
     };
     if (e.reqBody) {
-      request.postData = { mimeType: reqHeaders["content-type"] || "application/octet-stream", text: e.reqBody };
+      request.postData = {
+        mimeType: reqHeaders["content-type"] || "application/octet-stream",
+        text: e.reqBody
+      };
     }
     harEntries.push({
       startedDateTime: new Date(e.ts).toISOString(),
@@ -1871,7 +2038,9 @@ function toHar() {
       ...(e.error ? { _error: e.error } : {})
     });
   }
-  return { log: { version: "1.2", creator: { name: "Orbittest Beacon", version: "1.0" }, entries: harEntries } };
+  return {
+    log: { version: "1.2", creator: { name: "Orbittest Beacon", version: "1.0" }, entries: harEntries }
+  };
 }
 
 // ---------- session persistence (save / reopen / diff) ----------
@@ -1880,7 +2049,15 @@ function toHar() {
 // secrets by default (Authorization/Cookie/API-key headers are dropped; bodies/URLs run through the
 // same masker as Secret Guard), so a shared session file doesn't leak credentials. The user can opt
 // to include secrets for their own private archive.
-const SENSITIVE_HEADERS = new Set(["authorization", "cookie", "set-cookie", "proxy-authorization", "x-api-key", "api-key", "apikey"]);
+const SENSITIVE_HEADERS = new Set([
+  "authorization",
+  "cookie",
+  "set-cookie",
+  "proxy-authorization",
+  "x-api-key",
+  "api-key",
+  "apikey"
+]);
 
 function redactHeaders(headers) {
   const out = {};
@@ -1925,7 +2102,13 @@ function exportSession(redact = true) {
     note: e.note || undefined,
     messages: e.ws ? e.messages : undefined
   }));
-  return { orbittestBeaconSession: 1, savedAt: new Date().toISOString(), redacted: Boolean(redact), count: list.length, entries: list };
+  return {
+    orbittestBeaconSession: 1,
+    savedAt: new Date().toISOString(),
+    redacted: Boolean(redact),
+    count: list.length,
+    entries: list
+  };
 }
 
 // Load a saved session into the buffer for viewing/diffing (replaces the current buffer). Refuses
@@ -1992,7 +2175,10 @@ function sanitizeReplayHeaders(raw, fallbackHost) {
 
 function replay(opts) {
   return new Promise((resolve) => {
-    const method = String(opts?.method || "GET").toUpperCase().trim() || "GET";
+    const method =
+      String(opts?.method || "GET")
+        .toUpperCase()
+        .trim() || "GET";
     if (!/^[A-Z]+$/.test(method)) {
       resolve({ ok: false, error: "Invalid HTTP method." });
       return;
@@ -2080,7 +2266,13 @@ function replay(opts) {
       const onError = (err) => {
         // Same incomplete-chain repair the proxy does. Safe to replay here because the whole body
         // is buffered (not a one-shot stream), so re-sending after fetching the intermediate is fine.
-        if (scheme === "https" && verifyUpstream && !retried && !aiaCache.has(key) && TLS_VERIFY_CODES.has(err.code)) {
+        if (
+          scheme === "https" &&
+          verifyUpstream &&
+          !retried &&
+          !aiaCache.has(key) &&
+          TLS_VERIFY_CODES.has(err.code)
+        ) {
           retried = true;
           resolveAia(host, port)
             .then(() => {
@@ -2174,7 +2366,11 @@ function setBodyCap(bytes) {
 
 function setDecryptHosts(list) {
   decryptHosts = (Array.isArray(list) ? list : [])
-    .map((item) => String(item || "").trim().toLowerCase())
+    .map((item) =>
+      String(item || "")
+        .trim()
+        .toLowerCase()
+    )
     .filter(Boolean)
     .slice(0, 200);
   return getState();
@@ -2199,7 +2395,12 @@ async function start(options) {
       decryptEnabled = true;
     } catch (err) {
       decryptEnabled = false;
-      return { running: false, port: null, error: `Could not start HTTPS decryption: ${err.message}`, decrypt: false };
+      return {
+        running: false,
+        port: null,
+        error: `Could not start HTTPS decryption: ${err.message}`,
+        decrypt: false
+      };
     }
   } else {
     decryptEnabled = false;

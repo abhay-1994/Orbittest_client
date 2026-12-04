@@ -1,11 +1,28 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, screen, nativeImage, safeStorage, Notification, Menu } = require("electron");
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  shell,
+  dialog,
+  screen,
+  nativeImage,
+  safeStorage,
+  Notification,
+  Menu
+} = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
 
 const fsSync = require("node:fs");
 const { initAutoUpdater, checkForUpdates, quitAndInstall } = require("./updater.cjs");
-const { resolveVariables, buildUrl, headersFromRows, applyAuth, buildBody } = require("./lib/request-build.cjs");
+const {
+  resolveVariables,
+  buildUrl,
+  headersFromRows,
+  applyAuth,
+  buildBody
+} = require("./lib/request-build.cjs");
 const { maskSecrets, scanSecrets } = require("./lib/secrets.cjs");
 const { inferSchema, diffSchemas } = require("./lib/schema.cjs");
 const { startGhostServer, stopGhostServer, getGhostState } = require("./lib/ghost.cjs");
@@ -14,8 +31,20 @@ const beaconCa = require("./lib/beacon-ca.cjs");
 const pulsarStore = require("./lib/pulsar.cjs");
 const surge = require("./lib/surge.cjs");
 const systemProxy = require("./lib/system-proxy.cjs");
-const { looksLikeWorkspace, migrateRequest, migrateWorkspace, createStarterWorkspace } = require("./lib/workspace-schema.cjs");
-const { importPostmanCollection, environmentFromPostman, collectionToV21, safeFileName, buildGitTree, redactSecretRows } = require("./lib/import-export.cjs");
+const {
+  looksLikeWorkspace,
+  migrateRequest,
+  migrateWorkspace,
+  createStarterWorkspace
+} = require("./lib/workspace-schema.cjs");
+const {
+  importPostmanCollection,
+  environmentFromPostman,
+  collectionToV21,
+  safeFileName,
+  buildGitTree,
+  redactSecretRows
+} = require("./lib/import-export.cjs");
 const git = require("./lib/git.cjs");
 const oauth = require("./lib/oauth.cjs");
 const terminal = require("./lib/terminal.cjs");
@@ -147,7 +176,11 @@ async function loadWindowState() {
   const config = await readConfig();
   const saved = config.windowBounds;
   let bounds = defaultBounds();
-  if (saved && ["x", "y", "width", "height"].every((key) => Number.isFinite(saved[key])) && isVisibleOnSomeDisplay(saved)) {
+  if (
+    saved &&
+    ["x", "y", "width", "height"].every((key) => Number.isFinite(saved[key])) &&
+    isVisibleOnSomeDisplay(saved)
+  ) {
     const work = screen.getDisplayMatching(saved).workArea;
     const width = Math.max(MIN_WIDTH, Math.min(saved.width, work.width));
     const height = Math.max(MIN_HEIGHT, Math.min(saved.height, work.height));
@@ -259,11 +292,14 @@ function createWindow(state) {
   if (process.env.ORBIT_SCREENSHOT) {
     mainWindow.webContents.on("console-message", (_e, _level, message) => console.log("[renderer]", message));
     mainWindow.webContents.once("did-finish-load", async () => {
-      const run = (script) => mainWindow.webContents.executeJavaScript(script).catch((e) => `exec error: ${e}`);
+      const run = (script) =>
+        mainWindow.webContents.executeJavaScript(script).catch((e) => `exec error: ${e}`);
       const clickSelector = process.env.ORBIT_CLICK || (process.env.ORBIT_AUTOPLAY ? ".send-btn" : "");
       if (clickSelector) {
         for (let attempt = 0; attempt < 20; attempt++) {
-          const hit = await run(`(() => { const el = document.querySelector(${JSON.stringify(clickSelector)}); el?.click(); return !!el; })()`);
+          const hit = await run(
+            `(() => { const el = document.querySelector(${JSON.stringify(clickSelector)}); el?.click(); return !!el; })()`
+          );
           if (hit) {
             console.log("[click]", clickSelector, `attempt ${attempt + 1}`);
             break;
@@ -478,7 +514,10 @@ async function switchToWorkspaceFile(file, { createIfMissing = false } = {}) {
     const raw = await fs.readFile(file, "utf8");
     const json = JSON.parse(raw);
     if (!looksLikeWorkspace(json)) {
-      return { ok: false, error: "Not an Orbittest_Client workspace file — expected a JSON object with a \"collections\" array." };
+      return {
+        ok: false,
+        error: 'Not an Orbittest_Client workspace file — expected a JSON object with a "collections" array.'
+      };
     }
     currentWorkspaceFile = file;
     const workspace = migrateWorkspace(json, currentWorkspaceFile);
@@ -511,13 +550,23 @@ function friendlyNetworkError(error) {
   const cause = error?.cause || error;
   const code = cause?.code || "";
   if (error?.name === "AbortError") return "Request was canceled.";
-  if (error?.name === "TimeoutError" || code === "UND_ERR_HEADERS_TIMEOUT" || code === "UND_ERR_BODY_TIMEOUT") {
+  if (
+    error?.name === "TimeoutError" ||
+    code === "UND_ERR_HEADERS_TIMEOUT" ||
+    code === "UND_ERR_BODY_TIMEOUT"
+  ) {
     return `Request timed out after ${REQUEST_TIMEOUT_MS / 1000}s.`;
   }
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `Could not resolve host${cause?.hostname ? ` "${cause.hostname}"` : ""}. Check the URL and your connection.`;
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN")
+    return `Could not resolve host${cause?.hostname ? ` "${cause.hostname}"` : ""}. Check the URL and your connection.`;
   if (code === "ECONNREFUSED") return "Connection refused. Is the server running?";
   if (code === "ECONNRESET") return "Connection was reset by the server.";
-  if (code === "CERT_HAS_EXPIRED" || code === "DEPTH_ZERO_SELF_SIGNED_CERT" || code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" || /CERT|SSL/i.test(code)) {
+  if (
+    code === "CERT_HAS_EXPIRED" ||
+    code === "DEPTH_ZERO_SELF_SIGNED_CERT" ||
+    code === "UNABLE_TO_VERIFY_LEAF_SIGNATURE" ||
+    /CERT|SSL/i.test(code)
+  ) {
     return `TLS certificate problem (${code}). To test anyway, enable "Skip TLS verification" in the request's Settings tab.`;
   }
   return cause?.message || error?.message || "Request failed.";
@@ -533,7 +582,9 @@ function bufferRoundTripsAsUtf8(buffer) {
 
 async function recordHistory(item) {
   const workspace = await ensureWorkspace();
-  const previous = workspace.history.find((entry) => entry.requestId === item.requestId && entry.schema && !entry.error);
+  const previous = workspace.history.find(
+    (entry) => entry.requestId === item.requestId && entry.schema && !entry.error
+  );
   item.schemaDiff = previous && item.schema ? diffSchemas(previous.schema, item.schema) : [];
   workspace.history.unshift(item);
   workspace.history = workspace.history.slice(0, MAX_HISTORY);
@@ -568,9 +619,11 @@ async function sendRequest(sendId, request, environment) {
   inflightSends.set(sendId, controller);
   // Per-request timeout overrides the global default; 0 (either) means never time out.
   const perRequestTimeout = Number(request.settings?.timeoutMs) || 0;
-  const effectiveTimeout = perRequestTimeout > 0 ? perRequestTimeout : Number(appSettings.requestTimeoutMs) || 0;
+  const effectiveTimeout =
+    perRequestTimeout > 0 ? perRequestTimeout : Number(appSettings.requestTimeoutMs) || 0;
   const followRedirects = request.settings?.followRedirects !== false;
-  const timer = effectiveTimeout > 0 ? setTimeout(() => controller.abort(new Error("timeout")), effectiveTimeout) : null;
+  const timer =
+    effectiveTimeout > 0 ? setTimeout(() => controller.abort(new Error("timeout")), effectiveTimeout) : null;
 
   let url;
   try {
@@ -578,7 +631,10 @@ async function sendRequest(sendId, request, environment) {
   } catch {
     clearTimeout(timer);
     inflightSends.delete(sendId);
-    return { ok: false, error: `Invalid URL: "${resolveVariables(request.url, environment) || request.url}"` };
+    return {
+      ok: false,
+      error: `Invalid URL: "${resolveVariables(request.url, environment) || request.url}"`
+    };
   }
 
   const headers = headersFromRows(request.headers, environment);
@@ -610,7 +666,10 @@ async function sendRequest(sendId, request, environment) {
     } catch (error) {
       clearTimeout(timer);
       inflightSends.delete(sendId);
-      return { ok: false, error: `Multipart body: ${error && error.message ? error.message : String(error)}` };
+      return {
+        ok: false,
+        error: `Multipart body: ${error && error.message ? error.message : String(error)}`
+      };
     }
   } else {
     body = buildBody(request, environment, headers);
@@ -630,7 +689,10 @@ async function sendRequest(sendId, request, environment) {
     const response = await fetch(url, fetchOptions);
     const headersReceivedAt = Date.now();
     const buffer = Buffer.from(await response.arrayBuffer());
-    const maxBytes = Number(appSettings.maxResponseSizeMb) > 0 ? Number(appSettings.maxResponseSizeMb) * 1024 * 1024 : Infinity;
+    const maxBytes =
+      Number(appSettings.maxResponseSizeMb) > 0
+        ? Number(appSettings.maxResponseSizeMb) * 1024 * 1024
+        : Infinity;
     const truncated = buffer.length > maxBytes;
     const bodyBuffer = truncated ? buffer.subarray(0, maxBytes) : buffer;
     const isUtf8Safe = bufferRoundTripsAsUtf8(bodyBuffer);
@@ -638,11 +700,15 @@ async function sendRequest(sendId, request, environment) {
     const text = bodyBuffer.toString(bodyEncoding);
     const durationMs = Date.now() - startedAt;
     const cookies =
-      appSettings.disableCookies || typeof response.headers.getSetCookie !== "function" ? [] : response.headers.getSetCookie();
+      appSettings.disableCookies || typeof response.headers.getSetCookie !== "function"
+        ? []
+        : response.headers.getSetCookie();
 
     // Response format detection: "auto" parses JSON-looking bodies; "json" always attempts a parse.
     const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    const shouldParse = isUtf8Safe && (appSettings.responseFormat === "json" || contentType.includes("json") || /^\s*[[{]/.test(text));
+    const shouldParse =
+      isUtf8Safe &&
+      (appSettings.responseFormat === "json" || contentType.includes("json") || /^\s*[[{]/.test(text));
     let parsedBody = text;
     if (shouldParse) {
       try {
@@ -725,7 +791,14 @@ function collectionsFromJson(json) {
   if (Array.isArray(json.requests)) {
     // An Orbittest collection file — keep ALL its fields (esp. `variables`), just remint the id
     // and migrate requests. (Previously this dropped collection-scoped variables on import.)
-    return [{ ...json, id: crypto.randomUUID(), name: json.name || "Imported collection", requests: json.requests.map(migrateRequest) }];
+    return [
+      {
+        ...json,
+        id: crypto.randomUUID(),
+        name: json.name || "Imported collection",
+        requests: json.requests.map(migrateRequest)
+      }
+    ];
   }
   if (Array.isArray(json.collections)) {
     // Full workspace export: only real collections (those carrying a `requests` array). This
@@ -733,7 +806,11 @@ function collectionsFromJson(json) {
     // — otherwise it would create an empty duplicate collection for every real one.
     const real = json.collections.filter((col) => col && Array.isArray(col.requests));
     if (!real.length) return null;
-    return real.map((col) => ({ ...col, id: crypto.randomUUID(), requests: col.requests.map(migrateRequest) }));
+    return real.map((col) => ({
+      ...col,
+      id: crypto.randomUUID(),
+      requests: col.requests.map(migrateRequest)
+    }));
   }
   return null;
 }
@@ -771,20 +848,39 @@ function mergeEnvironments(workspace, envs) {
 // so env-scoped {{vars}} from the import resolve instead of staying "No Environment" / empty.
 function autoActivateEnvironment(workspace, addedEnvs) {
   if (!addedEnvs || !addedEnvs.length) return;
-  const activeValid = workspace.activeEnvironmentId && workspace.environments.some((e) => e.id === workspace.activeEnvironmentId);
+  const activeValid =
+    workspace.activeEnvironmentId &&
+    workspace.environments.some((e) => e.id === workspace.activeEnvironmentId);
   if (!activeValid) workspace.activeEnvironmentId = addedEnvs[0].id;
 }
 
 // Orbittest-native variables file (our own format — no Postman). Used by Export/Import variables.
 function isVariablesDoc(json) {
-  return Boolean(json) && typeof json === "object" && json.orbittest === "variables" && Array.isArray(json.variables);
+  return (
+    Boolean(json) &&
+    typeof json === "object" &&
+    json.orbittest === "variables" &&
+    Array.isArray(json.variables)
+  );
 }
 
 function buildVariablesDoc({ kind, name, variables }) {
   const rows = redactSecretRows(variables || []) // secret values are stripped on export
     .filter((r) => r && r.key)
-    .map((r) => ({ key: r.key, value: r.value ?? "", enabled: r.enabled !== false, ...(r.secret ? { secret: true } : {}) }));
-  return { orbittest: "variables", version: 1, kind, ...(name ? { name } : {}), exportedAt: new Date().toISOString(), variables: rows };
+    .map((r) => ({
+      key: r.key,
+      value: r.value ?? "",
+      enabled: r.enabled !== false,
+      ...(r.secret ? { secret: true } : {})
+    }));
+  return {
+    orbittest: "variables",
+    version: 1,
+    kind,
+    ...(name ? { name } : {}),
+    exportedAt: new Date().toISOString(),
+    variables: rows
+  };
 }
 
 // Merge an imported variables file back into the workspace. Returns a summary, or null if not ours.
@@ -796,7 +892,9 @@ function mergeVariablesDoc(workspace, json) {
     return { kind: "globals", count: rows.length };
   }
   if (json.kind === "environment") {
-    const added = mergeEnvironments(workspace, [{ name: json.name || "Imported environment", variables: rows }]);
+    const added = mergeEnvironments(workspace, [
+      { name: json.name || "Imported environment", variables: rows }
+    ]);
     autoActivateEnvironment(workspace, added);
     return { kind: "environment", name: json.name, count: rows.length };
   }
@@ -806,10 +904,17 @@ function mergeVariablesDoc(workspace, json) {
     if (!col) return { kind: "collection", name: json.name, count: 0, noTarget: true };
     col.variables = col.variables || [];
     const have = new Set(col.variables.map((r) => r.key));
-    for (const r of rows) if (r && r.key && !have.has(r.key)) {
-      col.variables.push({ id: r.id || crypto.randomUUID(), key: r.key, value: r.value ?? "", enabled: r.enabled !== false, ...(r.secret ? { secret: true } : {}) });
-      have.add(r.key);
-    }
+    for (const r of rows)
+      if (r && r.key && !have.has(r.key)) {
+        col.variables.push({
+          id: r.id || crypto.randomUUID(),
+          key: r.key,
+          value: r.value ?? "",
+          enabled: r.enabled !== false,
+          ...(r.secret ? { secret: true } : {})
+        });
+        have.add(r.key);
+      }
     return { kind: "collection", name: json.name, count: rows.length };
   }
   return null;
@@ -831,7 +936,11 @@ async function importCollectionFromFile() {
       return { ok: true, workspace, variables: summary };
     }
     const cols = collectionsFromJson(json);
-    if (!cols) return { ok: false, error: "Unrecognized file format. Expected an Orbittest collection, workspace, or variables export." };
+    if (!cols)
+      return {
+        ok: false,
+        error: "Unrecognized file format. Expected an Orbittest collection, workspace, or variables export."
+      };
     const workspace = await ensureWorkspace();
     workspace.collections.push(...cols);
     mergeGlobals(workspace, json.globals);
@@ -857,11 +966,15 @@ async function importCollectionFromUrl(url) {
     }
     const cols = collectionsFromJson(json);
     const pmEnv = cols ? null : environmentFromPostman(json);
-    if (!cols && !pmEnv) return { ok: false, error: "That URL did not return a Postman v2.1 or Orbittest collection." };
+    if (!cols && !pmEnv)
+      return { ok: false, error: "That URL did not return a Postman v2.1 or Orbittest collection." };
     const workspace = await ensureWorkspace();
     if (cols) workspace.collections.push(...cols);
     mergeGlobals(workspace, json.globals);
-    const added = [...mergeEnvironments(workspace, json.environments), ...mergeEnvironments(workspace, pmEnv ? [pmEnv] : [])];
+    const added = [
+      ...mergeEnvironments(workspace, json.environments),
+      ...mergeEnvironments(workspace, pmEnv ? [pmEnv] : [])
+    ];
     autoActivateEnvironment(workspace, added);
     await writeWorkspace(workspace);
     return { ok: true, workspace, count: cols ? cols.length : 0 };
@@ -894,11 +1007,15 @@ async function importCollectionFromGit(opts) {
       if (cols) collected.push(...cols);
     }
   }
-  if (!collected.length) return { ok: false, error: "No Postman/Orbittest collection files were found in that repository." };
+  if (!collected.length)
+    return { ok: false, error: "No Postman/Orbittest collection files were found in that repository." };
   const workspace = await ensureWorkspace();
   workspace.collections.push(...collected);
   mergeGlobals(workspace, sharedGlobals);
-  const addedEnvs = [...mergeEnvironments(workspace, sharedEnvs), ...mergeEnvironments(workspace, postmanEnvs)];
+  const addedEnvs = [
+    ...mergeEnvironments(workspace, sharedEnvs),
+    ...mergeEnvironments(workspace, postmanEnvs)
+  ];
   autoActivateEnvironment(workspace, addedEnvs);
   await writeWorkspace(workspace);
   return { ok: true, workspace, count: collected.length };
@@ -1000,7 +1117,9 @@ ipcMain.handle("workspace:create", async () => {
   return { ok: true, workspace: starter, file: result.filePath, recent };
 });
 
-ipcMain.handle("workspace:switch", async (_, file) => switchToWorkspaceFile(file, { createIfMissing: file === defaultWorkspaceFile }));
+ipcMain.handle("workspace:switch", async (_, file) =>
+  switchToWorkspaceFile(file, { createIfMissing: file === defaultWorkspaceFile })
+);
 
 ipcMain.handle("workspace:save", async (_, incoming) => {
   const workspace = await ensureWorkspace();
@@ -1105,17 +1224,23 @@ async function runAuthorize(requestId, rawConfig, environment) {
 ipcMain.handle("oauth:meta", (_, requestId) => oauth.metaFor(requestId));
 ipcMain.handle("oauth:setSecret", (_, requestId, secret) => oauth.setSecret(requestId, secret));
 ipcMain.handle("oauth:clearToken", (_, requestId) => oauth.clearToken(requestId));
-ipcMain.handle("oauth:authorize", (_, requestId, config, environment) => runAuthorize(requestId, config, environment));
+ipcMain.handle("oauth:authorize", (_, requestId, config, environment) =>
+  runAuthorize(requestId, config, environment)
+);
 ipcMain.handle("oauth:fetchToken", async (_, requestId, config, environment) => {
   try {
-    const meta = await oauth.fetchClientCredentials(requestId, config, (value) => resolveVariables(value, environment));
+    const meta = await oauth.fetchClientCredentials(requestId, config, (value) =>
+      resolveVariables(value, environment)
+    );
     return { ok: true, ...meta };
   } catch (error) {
     return { ok: false, error: error && error.message ? error.message : String(error) };
   }
 });
 
-ipcMain.handle("api:send", async (_, sendId, request, environment) => sendRequest(sendId, request, environment));
+ipcMain.handle("api:send", async (_, sendId, request, environment) =>
+  sendRequest(sendId, request, environment)
+);
 
 ipcMain.handle("api:cancel", async (_, sendId) => {
   inflightSends.get(sendId)?.abort();
@@ -1155,15 +1280,24 @@ ipcMain.handle("beacon:stop", async () => {
 });
 
 ipcMain.handle("beacon:status", async () => ({ ...beacon.getState(), systemProxyOn: beaconSystemProxyOn }));
-ipcMain.handle("beacon:list", async (_, sinceSeq) => ({ ...beacon.list(Number(sinceSeq) || 0), systemProxyOn: beaconSystemProxyOn }));
+ipcMain.handle("beacon:list", async (_, sinceSeq) => ({
+  ...beacon.list(Number(sinceSeq) || 0),
+  systemProxyOn: beaconSystemProxyOn
+}));
 ipcMain.handle("beacon:detail", async (_, id) => beacon.detail(String(id || "")));
 ipcMain.handle("beacon:clear", async () => beacon.clear());
 // Edit & Resend: send a (possibly edited) request through Beacon and capture the result.
 ipcMain.handle("beacon:replay", async (_, request) => beacon.replay(request || {}));
 // Breakpoints: intercept & edit live traffic.
-ipcMain.handle("beacon:setBreakpoints", async (_, on) => withBeaconExtras(beacon.setBreakpointsEnabled(Boolean(on))));
-ipcMain.handle("beacon:setBreakpointRules", async (_, rules) => withBeaconExtras(beacon.setBreakpointRules(rules)));
-ipcMain.handle("beacon:resolveBreakpoint", async (_, id, decision) => beacon.resolveBreakpoint(String(id || ""), decision || {}));
+ipcMain.handle("beacon:setBreakpoints", async (_, on) =>
+  withBeaconExtras(beacon.setBreakpointsEnabled(Boolean(on)))
+);
+ipcMain.handle("beacon:setBreakpointRules", async (_, rules) =>
+  withBeaconExtras(beacon.setBreakpointRules(rules))
+);
+ipcMain.handle("beacon:resolveBreakpoint", async (_, id, decision) =>
+  beacon.resolveBreakpoint(String(id || ""), decision || {})
+);
 ipcMain.handle("beacon:pendingBreakpoints", async () => beacon.pendingList());
 // Chaos Mode: probabilistic fault injection into proxied traffic.
 ipcMain.handle("beacon:setChaos", async (_, on) => withBeaconExtras(beacon.setChaosEnabled(Boolean(on))));
@@ -1184,7 +1318,9 @@ beacon.setEmitter((channel, payload) => {
 // renderer can replace its state object without losing the countdown / system-proxy fields.
 const withBeaconExtras = (state) => ({ ...state, systemProxyOn: beaconSystemProxyOn });
 ipcMain.handle("beacon:setDecrypt", async (_, on) => withBeaconExtras(await beacon.setDecrypt(Boolean(on))));
-ipcMain.handle("beacon:setVerifyUpstream", async (_, on) => withBeaconExtras(beacon.setVerifyUpstream(Boolean(on))));
+ipcMain.handle("beacon:setVerifyUpstream", async (_, on) =>
+  withBeaconExtras(beacon.setVerifyUpstream(Boolean(on)))
+);
 ipcMain.handle("beacon:setBodyCap", async (_, bytes) => withBeaconExtras(beacon.setBodyCap(bytes)));
 ipcMain.handle("beacon:setDecryptHosts", async (_, list) => withBeaconExtras(beacon.setDecryptHosts(list)));
 
@@ -1240,7 +1376,8 @@ ipcMain.handle("beacon:openSession", async () => {
   try {
     const raw = await fs.readFile(result.filePaths[0], "utf8");
     const session = JSON.parse(raw);
-    if (!session || !Array.isArray(session.entries)) return { ok: false, error: "Not a valid Beacon session file." };
+    if (!session || !Array.isArray(session.entries))
+      return { ok: false, error: "Not a valid Beacon session file." };
     return { ok: true, session };
   } catch (error) {
     return { ok: false, error: `Could not open the session: ${error.message}` };
@@ -1301,7 +1438,8 @@ ipcMain.handle("surge:start", async (_, config) => {
     };
     const durationSec = Number(config?.durationSec) || 0;
     if (token.expiresAt && durationSec && token.expiresAt < Date.now() + durationSec * 1000) {
-      warning = "This request's OAuth token expires before the run finishes — Surge doesn't refresh tokens mid-run, so later requests may fail with 401.";
+      warning =
+        "This request's OAuth token expires before the run finishes — Surge doesn't refresh tokens mid-run, so later requests may fail with 401.";
     }
   }
 
@@ -1309,7 +1447,10 @@ ipcMain.handle("surge:start", async (_, config) => {
   try {
     testUrl = buildUrl(fireRequest, environment);
   } catch {
-    return { ok: false, error: `Invalid URL: "${resolveVariables(request.url, environment) || request.url}"` };
+    return {
+      ok: false,
+      error: `Invalid URL: "${resolveVariables(request.url, environment) || request.url}"`
+    };
   }
 
   // Multipart bodies are built ONCE, here — file reads and text-field variable resolution happen a
@@ -1323,7 +1464,10 @@ ipcMain.handle("surge:start", async (_, config) => {
     try {
       multipartBody = await buildMultipart(fireRequest, environment);
     } catch (error) {
-      return { ok: false, error: `Multipart body: ${error && error.message ? error.message : String(error)}` };
+      return {
+        ok: false,
+        error: `Multipart body: ${error && error.message ? error.message : String(error)}`
+      };
     }
   }
 
@@ -1336,7 +1480,13 @@ ipcMain.handle("surge:start", async (_, config) => {
     request: fireRequest,
     environment,
     multipartBody,
-    dispatcherOpts: { proxyUrl: appSettings.proxyUrl, insecure, certPath: cert?.certPath, keyPath: cert?.keyPath, passphrase: cert?.passphrase },
+    dispatcherOpts: {
+      proxyUrl: appSettings.proxyUrl,
+      insecure,
+      certPath: cert?.certPath,
+      keyPath: cert?.keyPath,
+      passphrase: cert?.passphrase
+    },
     requestMeta: { id: request.id, name: request.name, method: request.method, url: testUrl.toString() }
   });
   return warning ? { ...result, warning } : result;
@@ -1400,8 +1550,12 @@ surge.setEmitter((channel, payload) => {
 // ---------- Pulsar (scheduled monitors) ----------
 // Scheduling runs in the renderer (Tier 1: while the app is open); the main process owns the
 // run-result store and native notifications. Definitions persist via the workspace (pulsars[]).
-ipcMain.handle("pulsar:append", async (_, pulsarId, run) => pulsarStore.append(String(pulsarId || ""), run || {}));
-ipcMain.handle("pulsar:history", async (_, pulsarId, limit) => pulsarStore.history(String(pulsarId || ""), limit));
+ipcMain.handle("pulsar:append", async (_, pulsarId, run) =>
+  pulsarStore.append(String(pulsarId || ""), run || {})
+);
+ipcMain.handle("pulsar:history", async (_, pulsarId, limit) =>
+  pulsarStore.history(String(pulsarId || ""), limit)
+);
 ipcMain.handle("pulsar:clear", async (_, pulsarId) => pulsarStore.clear(String(pulsarId || "")));
 ipcMain.handle("pulsar:notify", async (_, payload) => {
   try {
@@ -1451,9 +1605,14 @@ ipcMain.handle("io:exportCollection", async (_, collectionId) => exportCollectio
 ipcMain.handle("io:exportGit", async () => exportWorkspaceGit());
 ipcMain.handle("io:exportVariables", async (_, payload) => {
   const kind = payload && payload.kind;
-  if (!["globals", "environment", "collection"].includes(kind)) return { ok: false, error: "Unknown variable scope." };
+  if (!["globals", "environment", "collection"].includes(kind))
+    return { ok: false, error: "Unknown variable scope." };
   const doc = buildVariablesDoc(payload);
-  const slug = String(payload.name || kind).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || kind;
+  const slug =
+    String(payload.name || kind)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || kind;
   const result = await showSaveDialog({
     title: "Export variables",
     defaultPath: path.join(app.getPath("documents"), `orbittest-${slug}-variables.json`),
@@ -1475,15 +1634,23 @@ ipcMain.handle("io:importCollectionGit", async (_, opts) => importCollectionFrom
 // Git / GitHub sync. status/commitAndPush snapshot the live workspace into the managed repo;
 // the PAT is held only in git.cjs's encrypted store and never crosses to the renderer.
 ipcMain.handle("git:status", async (_, config) => git.status(await ensureWorkspace(), config || {}));
-ipcMain.handle("git:stage", async (_, config, paths) => git.stage(await ensureWorkspace(), config || {}, paths));
-ipcMain.handle("git:unstage", async (_, config, paths) => git.unstage(await ensureWorkspace(), config || {}, paths));
+ipcMain.handle("git:stage", async (_, config, paths) =>
+  git.stage(await ensureWorkspace(), config || {}, paths)
+);
+ipcMain.handle("git:unstage", async (_, config, paths) =>
+  git.unstage(await ensureWorkspace(), config || {}, paths)
+);
 ipcMain.handle("git:stageAll", async (_, config) => git.stageAll(await ensureWorkspace(), config || {}));
 ipcMain.handle("git:unstageAll", async (_, config) => git.unstageAll(await ensureWorkspace(), config || {}));
 ipcMain.handle("git:commit", async (_, config) => git.commit(await ensureWorkspace(), config || {}));
 ipcMain.handle("git:push", async (_, config) => git.push(config || {}));
 ipcMain.handle("git:history", async (_, config) => git.history(config || {}));
-ipcMain.handle("git:diffFile", async (_, config, filepath) => git.diffFile(await ensureWorkspace(), config || {}, filepath));
-ipcMain.handle("git:commitAndPush", async (_, config) => git.commitAndPush(await ensureWorkspace(), config || {}));
+ipcMain.handle("git:diffFile", async (_, config, filepath) =>
+  git.diffFile(await ensureWorkspace(), config || {}, filepath)
+);
+ipcMain.handle("git:commitAndPush", async (_, config) =>
+  git.commitAndPush(await ensureWorkspace(), config || {})
+);
 ipcMain.handle("git:commitAndPushCollection", async (_, config, collectionId, includeShared) =>
   git.commitAndPushCollection(await ensureWorkspace(), config || {}, collectionId, includeShared)
 );
@@ -1553,7 +1720,12 @@ ipcMain.handle("io:saveResponseFile", async (_, { fileName, content, encoding })
   const result = await showSaveDialog({
     title: "Save response",
     defaultPath: path.join(app.getPath("downloads"), safeName),
-    filters: ext ? [{ name: `${ext.toUpperCase()} File`, extensions: [ext] }, { name: "All Files", extensions: ["*"] }] : [{ name: "All Files", extensions: ["*"] }]
+    filters: ext
+      ? [
+          { name: `${ext.toUpperCase()} File`, extensions: [ext] },
+          { name: "All Files", extensions: ["*"] }
+        ]
+      : [{ name: "All Files", extensions: ["*"] }]
   });
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
   try {
@@ -1665,7 +1837,9 @@ ipcMain.handle("perf:ping", (_e, target) => {
       resolve(result);
     };
     socket.setTimeout(3000);
-    socket.once("connect", () => finish({ ok: true, latencyMs: Number(process.hrtime.bigint() - start) / 1e6 }));
+    socket.once("connect", () =>
+      finish({ ok: true, latencyMs: Number(process.hrtime.bigint() - start) / 1e6 })
+    );
     socket.once("timeout", () => finish({ ok: false, error: "Timed out" }));
     socket.once("error", (err) => finish({ ok: false, error: err.message }));
     socket.connect(port, host);
@@ -1723,7 +1897,8 @@ app.whenReady().then(async () => {
   // orbit-config.json file as window bounds/recent workspaces); the enabled flag never does —
   // Chaos always starts off after a relaunch (see beacon.cjs's chaosEnabled comment).
   const persistedBeaconConfig = await readConfig();
-  if (Array.isArray(persistedBeaconConfig.beaconChaosRules)) beacon.setChaosRules(persistedBeaconConfig.beaconChaosRules);
+  if (Array.isArray(persistedBeaconConfig.beaconChaosRules))
+    beacon.setChaosRules(persistedBeaconConfig.beaconChaosRules);
   // Pulsar monitor run-results store (NDJSON, one file per monitor, outside the workspace).
   pulsarStore.configure({ dir: path.join(app.getPath("userData"), "pulsar") });
   // Surge load-test run-history store (NDJSON, one record per completed run, outside the workspace).

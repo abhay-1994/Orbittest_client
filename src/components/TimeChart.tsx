@@ -116,17 +116,34 @@ export function TimeChart({
       <svg viewBox={`0 0 ${VBW} ${VBH}`} preserveAspectRatio="none" className="bd-chart-svg" role="img">
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={lines.find((l) => l.fill)?.color || lines[0]?.color || "#4d9eff"} stopOpacity="0.32" />
-            <stop offset="100%" stopColor={lines.find((l) => l.fill)?.color || lines[0]?.color || "#4d9eff"} stopOpacity="0" />
+            <stop
+              offset="0%"
+              stopColor={lines.find((l) => l.fill)?.color || lines[0]?.color || "#4d9eff"}
+              stopOpacity="0.32"
+            />
+            <stop
+              offset="100%"
+              stopColor={lines.find((l) => l.fill)?.color || lines[0]?.color || "#4d9eff"}
+              stopOpacity="0"
+            />
           </linearGradient>
         </defs>
         {gridY.map((g) => (
-          <line key={g} x1="0" x2={VBW} y1={PAD_T + g * (VBH - PAD_T - PAD_B)} y2={PAD_T + g * (VBH - PAD_T - PAD_B)} className="bd-chart-grid" vectorEffect="non-scaling-stroke" />
+          <line
+            key={g}
+            x1="0"
+            x2={VBW}
+            y1={PAD_T + g * (VBH - PAD_T - PAD_B)}
+            y2={PAD_T + g * (VBH - PAD_T - PAD_B)}
+            className="bd-chart-grid"
+            vectorEffect="non-scaling-stroke"
+          />
         ))}
         {lines.map((line) => {
           const pts = line.values.map((v, i) => ({ x: xAt(i), y: yAt(v) }));
           const path = buildSmoothPath(pts);
-          const area = line.fill && pts.length ? `${path} L ${pts[pts.length - 1].x} ${VBH} L ${pts[0].x} ${VBH} Z` : "";
+          const area =
+            line.fill && pts.length ? `${path} L ${pts[pts.length - 1].x} ${VBH} L ${pts[0].x} ${VBH} Z` : "";
           return (
             <g key={line.key}>
               {area && <path d={area} fill={`url(#${gradId})`} />}
@@ -146,11 +163,25 @@ export function TimeChart({
           );
         })}
         {hover != null && (
-          <line x1={xAt(hover)} x2={xAt(hover)} y1="0" y2={VBH} className="bd-chart-cross" vectorEffect="non-scaling-stroke" />
+          <line
+            x1={xAt(hover)}
+            x2={xAt(hover)}
+            y1="0"
+            y2={VBH}
+            className="bd-chart-cross"
+            vectorEffect="non-scaling-stroke"
+          />
         )}
         {hover != null &&
           lines.map((line) => (
-            <circle key={`h-${line.key}`} cx={xAt(hover)} cy={yAt(line.values[hover] ?? 0)} r="3.2" fill={line.color} vectorEffect="non-scaling-stroke" />
+            <circle
+              key={`h-${line.key}`}
+              cx={xAt(hover)}
+              cy={yAt(line.values[hover] ?? 0)}
+              r="3.2"
+              fill={line.color}
+              vectorEffect="non-scaling-stroke"
+            />
           ))}
       </svg>
       {hover != null && times[hover] != null && (
@@ -168,7 +199,11 @@ export function TimeChart({
       {ticks.length > 0 && (
         <div className="bd-chart-axis">
           {ticks.map((tick) => (
-            <span key={tick.i} className="bd-axis-tick" style={{ left: tick.left, transform: tick.transform }}>
+            <span
+              key={tick.i}
+              className="bd-axis-tick"
+              style={{ left: tick.left, transform: tick.transform }}
+            >
               <span className="bd-axis-time">{tick.time}</span>
               {tick.date && <span className="bd-axis-date">{tick.date}</span>}
             </span>

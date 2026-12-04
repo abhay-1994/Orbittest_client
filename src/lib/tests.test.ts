@@ -1,11 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  runTestScript,
-  runPreRequestScript,
-  flattenWrites,
-  emptyWrites,
-  overlayEnvironment
-} from "./tests";
+import { runTestScript, runPreRequestScript, flattenWrites, emptyWrites, overlayEnvironment } from "./tests";
 import type { Environment, HistoryItem } from "../vite-env";
 
 const item = (over: Partial<HistoryItem> = {}): HistoryItem => ({

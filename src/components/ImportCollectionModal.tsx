@@ -12,26 +12,27 @@ type Props = {
   onImported: (workspace: Workspace, count: number) => void;
 };
 
-const META: Record<ImportMode, { title: string; icon: React.ReactNode; placeholder: string; hint: string }> = {
-  url: {
-    title: "Import from URL",
-    icon: <Link2 size={16} />,
-    placeholder: "https://example.com/collection.json",
-    hint: "Fetches a Postman v2.1 or Orbittest collection JSON from the URL."
-  },
-  github: {
-    title: "Import from GitHub",
-    icon: <Cloud size={16} />,
-    placeholder: "https://github.com/owner/repo",
-    hint: "Clones the repo and imports every collection file it finds (e.g. an Orbittest git export)."
-  },
-  git: {
-    title: "Import from Git repository",
-    icon: <GitBranch size={16} />,
-    placeholder: "https://git.example.com/team/apis.git",
-    hint: "Clones the repo over HTTPS and imports every collection file it finds."
-  }
-};
+const META: Record<ImportMode, { title: string; icon: React.ReactNode; placeholder: string; hint: string }> =
+  {
+    url: {
+      title: "Import from URL",
+      icon: <Link2 size={16} />,
+      placeholder: "https://example.com/collection.json",
+      hint: "Fetches a Postman v2.1 or Orbittest collection JSON from the URL."
+    },
+    github: {
+      title: "Import from GitHub",
+      icon: <Cloud size={16} />,
+      placeholder: "https://github.com/owner/repo",
+      hint: "Clones the repo and imports every collection file it finds (e.g. an Orbittest git export)."
+    },
+    git: {
+      title: "Import from Git repository",
+      icon: <GitBranch size={16} />,
+      placeholder: "https://git.example.com/team/apis.git",
+      hint: "Clones the repo over HTTPS and imports every collection file it finds."
+    }
+  };
 
 export function ImportCollectionModal({ mode, hasGitToken, onClose, onImported }: Props) {
   const meta = META[mode];
@@ -101,15 +102,30 @@ export function ImportCollectionModal({ mode, hasGitToken, onClose, onImported }
             <>
               <label className="field-label">
                 Branch (optional)
-                <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="default branch" spellCheck={false} />
+                <input
+                  value={branch}
+                  onChange={(e) => setBranch(e.target.value)}
+                  placeholder="default branch"
+                  spellCheck={false}
+                />
               </label>
               <label className="field-label">
                 {mode === "github" ? "Personal access token (for private repos)" : "Access token (optional)"}
-                <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="leave blank for public repos" spellCheck={false} />
+                <input
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="leave blank for public repos"
+                  spellCheck={false}
+                />
               </label>
               {mode === "github" && hasGitToken && !token.trim() && (
                 <label className="import-check">
-                  <input type="checkbox" checked={useStored} onChange={(e) => setUseStored(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={useStored}
+                    onChange={(e) => setUseStored(e.target.checked)}
+                  />
                   Use my saved GitHub token
                 </label>
               )}

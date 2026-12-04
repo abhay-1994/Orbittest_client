@@ -102,8 +102,16 @@ export function runConsistency(report: RunReport): RequestConsistency[] {
   const out: RequestConsistency[] = [];
   for (const group of byId.values()) {
     if (group.length < 2) continue; // shape consistency is only meaningful across ≥2 responses
-    const consistency = analyzeConsistency(group.map((r) => ({ index: (r.iteration ?? 0) + 1, schema: r.schema ?? null })));
-    out.push({ requestId: group[0].requestId, name: group[0].name, method: group[0].method, iterations: group.length, consistency });
+    const consistency = analyzeConsistency(
+      group.map((r) => ({ index: (r.iteration ?? 0) + 1, schema: r.schema ?? null }))
+    );
+    out.push({
+      requestId: group[0].requestId,
+      name: group[0].name,
+      method: group[0].method,
+      iterations: group.length,
+      consistency
+    });
   }
   return out;
 }
@@ -135,7 +143,8 @@ function formatBody(raw: string | null | undefined): string {
     /* not JSON — show as-is */
   }
   const truncated = text.length > MAX_BODY_CHARS;
-  if (truncated) text = `${text.slice(0, MAX_BODY_CHARS)}\n… (truncated — ${text.length.toLocaleString()} characters total)`;
+  if (truncated)
+    text = `${text.slice(0, MAX_BODY_CHARS)}\n… (truncated — ${text.length.toLocaleString()} characters total)`;
   return esc(text);
 }
 
@@ -187,9 +196,12 @@ export function runReportHtml(state: RunnerState, logoDataUri = ""): string {
         const rows = c.consistency.divergent
           .map((d) => {
             const bits: string[] = [];
-            if (d.diff.removed.length) bits.push(`<span class="d-rem">− ${d.diff.removed.map(esc).join(", ")}</span>`);
-            if (d.diff.added.length) bits.push(`<span class="d-add">+ ${d.diff.added.map(esc).join(", ")}</span>`);
-            if (d.diff.changed.length) bits.push(`<span class="d-chg">~ ${d.diff.changed.map(esc).join(", ")}</span>`);
+            if (d.diff.removed.length)
+              bits.push(`<span class="d-rem">− ${d.diff.removed.map(esc).join(", ")}</span>`);
+            if (d.diff.added.length)
+              bits.push(`<span class="d-add">+ ${d.diff.added.map(esc).join(", ")}</span>`);
+            if (d.diff.changed.length)
+              bits.push(`<span class="d-chg">~ ${d.diff.changed.map(esc).join(", ")}</span>`);
             return `<li><span class="d-it">Iteration ${d.index}</span>${bits.join(" ") || '<span class="d-it">different shape</span>'}</li>`;
           })
           .join("");

@@ -132,7 +132,11 @@ async function buildDispatcher(opts, vus) {
   const connections = Math.max(4, Math.min(vus, 512));
   const hasConnect = Object.keys(connect).length > 0;
   if (opts.proxyUrl) {
-    return new ProxyAgent(hasConnect ? { uri: opts.proxyUrl, requestTls: connect, connections } : { uri: opts.proxyUrl, connections });
+    return new ProxyAgent(
+      hasConnect
+        ? { uri: opts.proxyUrl, requestTls: connect, connections }
+        : { uri: opts.proxyUrl, connections }
+    );
   }
   return new Agent({ connect, connections, pipelining: 1 });
 }
@@ -206,7 +210,9 @@ function appendRun(summary) {
  */
 async function importRuns(runs, source) {
   if (!baseDir) return { ok: false, error: "The run history store isn't ready yet." };
-  const incoming = (Array.isArray(runs) ? runs : []).filter((r) => r && typeof r.runId === "string" && r.runId && Number.isFinite(Number(r.ts)));
+  const incoming = (Array.isArray(runs) ? runs : []).filter(
+    (r) => r && typeof r.runId === "string" && r.runId && Number.isFinite(Number(r.ts))
+  );
   if (!incoming.length) return { ok: false, error: "That report contained no readable runs." };
   return withStore(() => mergeRuns(incoming, source));
 }
@@ -251,7 +257,8 @@ async function fireOnce(r) {
   r.requestsSent++;
   const { request, environment, multipartBody } = r.template;
   const startedAt = Date.now();
-  const timeoutMs = Number(request.settings?.timeoutMs) > 0 ? Number(request.settings.timeoutMs) : DEFAULT_REQUEST_TIMEOUT_MS;
+  const timeoutMs =
+    Number(request.settings?.timeoutMs) > 0 ? Number(request.settings.timeoutMs) : DEFAULT_REQUEST_TIMEOUT_MS;
   const timeoutController = new AbortController();
   const timer = setTimeout(() => timeoutController.abort(), timeoutMs);
   let signal = r.controller.signal;
@@ -388,7 +395,12 @@ function tickProgress(r) {
   const deltaCompleted = r.requestsCompleted - r.lastTickCompleted;
   const deltaErrors = r.errors - r.lastTickErrors;
   r.instantRps = deltaCompleted / dtSec;
-  r.series.push({ t: now - r.startedAt, rps: r.instantRps, p95: hist.percentile(r.hist, 95), errors: deltaErrors });
+  r.series.push({
+    t: now - r.startedAt,
+    rps: r.instantRps,
+    p95: hist.percentile(r.hist, 95),
+    errors: deltaErrors
+  });
   if (r.series.length > MAX_SERIES_POINTS) r.series.shift();
   r.lastTickAt = now;
   r.lastTickCompleted = r.requestsCompleted;
@@ -423,7 +435,8 @@ function summaryOf(r) {
 // ---------- lifecycle ----------
 
 async function start({ config, caps, request, environment, multipartBody, dispatcherOpts, requestMeta }) {
-  if (run && !run.done) return { ok: false, error: "A Surge run is already active. Stop it before starting another." };
+  if (run && !run.done)
+    return { ok: false, error: "A Surge run is already active. Stop it before starting another." };
 
   const clamped = clampConfig(config, caps);
   const startedAt = Date.now();
@@ -463,7 +476,9 @@ async function start({ config, caps, request, environment, multipartBody, dispat
 
   // Absolute safety backstop, independent of the configured duration — so a misbehaving VU loop
   // (or a caps/config bug) can never keep firing indefinitely.
-  const ceilingMs = Math.max(clamped.durationSec, Number(caps?.maxDurationSec) || DEFAULT_DURATION_SEC) * 1000 + SAFETY_MARGIN_MS;
+  const ceilingMs =
+    Math.max(clamped.durationSec, Number(caps?.maxDurationSec) || DEFAULT_DURATION_SEC) * 1000 +
+    SAFETY_MARGIN_MS;
   const safetyTimer = setTimeout(() => {
     if (!r.done) {
       r.stopReason = "ceiling";
@@ -485,7 +500,8 @@ async function start({ config, caps, request, environment, multipartBody, dispat
         // Every VU finished its loop count without the (optional) deadline being the thing that
         // stopped them — checking the deadline rather than just "iterations was set" keeps the
         // reason honest if a caller ever sets both.
-        else if (r.config.iterations && !(r.deadlineAt && Date.now() >= r.deadlineAt)) r.stopReason = "iterations";
+        else if (r.config.iterations && !(r.deadlineAt && Date.now() >= r.deadlineAt))
+          r.stopReason = "iterations";
         else r.stopReason = "duration";
       }
       try {

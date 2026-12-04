@@ -59,7 +59,9 @@ function readAll() {
 function writeAll(map) {
   if (!storePath) return;
   const json = JSON.stringify(map);
-  const blob = canEncrypt() ? `v1:${safeStorage.encryptString(json).toString("base64")}` : `p1:${Buffer.from(json, "utf8").toString("base64")}`;
+  const blob = canEncrypt()
+    ? `v1:${safeStorage.encryptString(json).toString("base64")}`
+    : `p1:${Buffer.from(json, "utf8").toString("base64")}`;
   try {
     fs.mkdirSync(path.dirname(storePath), { recursive: true });
     fs.writeFileSync(storePath, blob);
@@ -137,7 +139,8 @@ async function postToken(cfg, params, clientSecret) {
   const body = new URLSearchParams(params);
   if (cfg.clientId) {
     if (cfg.clientAuth === "basic") {
-      headers.Authorization = "Basic " + Buffer.from(`${cfg.clientId}:${clientSecret || ""}`).toString("base64");
+      headers.Authorization =
+        "Basic " + Buffer.from(`${cfg.clientId}:${clientSecret || ""}`).toString("base64");
     } else {
       body.set("client_id", cfg.clientId);
       if (clientSecret) body.set("client_secret", clientSecret);
@@ -155,7 +158,8 @@ async function postToken(cfg, params, clientSecret) {
   } catch {
     throw new Error(`Token endpoint returned non-JSON (HTTP ${res.status}).`);
   }
-  if (!res.ok) throw new Error(json.error_description || json.error || `Token request failed (HTTP ${res.status}).`);
+  if (!res.ok)
+    throw new Error(json.error_description || json.error || `Token request failed (HTTP ${res.status}).`);
   if (!json.access_token) throw new Error("Token response did not include an access_token.");
   return normalizeToken(json);
 }
@@ -221,7 +225,11 @@ async function refresh(requestId, rawConfig, resolve) {
   const cfg = resolveConfig(rawConfig, resolve);
   const entry = getEntry(requestId);
   if (!entry.refreshToken) throw new Error("No refresh token available.");
-  const token = await postToken(cfg, { grant_type: "refresh_token", refresh_token: entry.refreshToken }, entry.clientSecret);
+  const token = await postToken(
+    cfg,
+    { grant_type: "refresh_token", refresh_token: entry.refreshToken },
+    entry.clientSecret
+  );
   persistToken(requestId, token);
   return metaFor(requestId);
 }

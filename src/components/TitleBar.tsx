@@ -1,5 +1,18 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Download, FilePlus2, FolderOpen, Home, Layers, Loader2, RefreshCw, Search, Settings, Sparkles } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Download,
+  FilePlus2,
+  FolderOpen,
+  Home,
+  Layers,
+  Loader2,
+  RefreshCw,
+  Search,
+  Settings,
+  Sparkles
+} from "lucide-react";
 import type { UpdateStatus } from "../vite-env";
 
 type EnvOption = { id: string; name: string };
@@ -26,7 +39,15 @@ type Props = {
  * Idle → "Check for updates"; while checking/downloading → progress; when a version is ready →
  * "Update available" / "Restart to update" (opens the update dialog).
  */
-function UpdateButton({ status, onCheck, onOpen }: { status: UpdateStatus | null; onCheck: () => void; onOpen: () => void }) {
+function UpdateButton({
+  status,
+  onCheck,
+  onOpen
+}: {
+  status: UpdateStatus | null;
+  onCheck: () => void;
+  onOpen: () => void;
+}) {
   const state = status?.state;
   if (state === "checking") {
     return (
@@ -54,7 +75,11 @@ function UpdateButton({ status, onCheck, onOpen }: { status: UpdateStatus | null
   }
   if (state === "downloaded") {
     return (
-      <button className="update-chip ready no-drag" onClick={onOpen} title="Update downloaded — restart to install">
+      <button
+        className="update-chip ready no-drag"
+        onClick={onOpen}
+        title="Update downloaded — restart to install"
+      >
         <Download size={13} />
         <span>Restart to update</span>
       </button>
@@ -112,19 +137,35 @@ function EnvSwitcher({
       {open && (
         <div className="menu env-switch-menu">
           <div className="menu-caption">Environment</div>
-          <button onClick={() => { setOpen(false); onSelect(""); }}>
+          <button
+            onClick={() => {
+              setOpen(false);
+              onSelect("");
+            }}
+          >
             {activeEnvironmentId ? <span className="menu-indent" /> : <Check size={13} />}
             <span className="menu-grow">No Environment</span>
           </button>
           {environments.map((env) => (
-            <button key={env.id} onClick={() => { setOpen(false); onSelect(env.id); }}>
+            <button
+              key={env.id}
+              onClick={() => {
+                setOpen(false);
+                onSelect(env.id);
+              }}
+            >
               {env.id === activeEnvironmentId ? <Check size={13} /> : <span className="menu-indent" />}
               <span className="menu-grow">{env.name}</span>
             </button>
           ))}
           {!environments.length && <div className="menu-caption">No environments yet</div>}
           <div className="menu-sep" />
-          <button onClick={() => { setOpen(false); onManage(); }}>
+          <button
+            onClick={() => {
+              setOpen(false);
+              onManage();
+            }}
+          >
             <Settings size={13} />
             Manage variables &amp; environments…
           </button>
@@ -192,40 +233,44 @@ export function TitleBar({
         <img src="./orbLogo.png" alt="Orbittest_Client" />
         <strong>Orbittest_Client</strong>
         <div className="workspace-wrap no-drag" ref={wrapRef}>
-          <button className="workspace-pill" title={workspaceFile} onClick={() => setMenuOpen((value) => !value)}>
+          <button
+            className="workspace-pill"
+            title={workspaceFile}
+            onClick={() => setMenuOpen((value) => !value)}
+          >
             {workspaceLabel(workspaceFile)}
             <ChevronDown size={13} />
           </button>
           {menuOpen && (
             <div className="menu workspace-menu">
               <div className="menu-caption">Current</div>
-                <button title={workspaceFile}>
-                  <Check size={13} />
-                  <span className="menu-grow">{workspaceLabel(workspaceFile)}</span>
-                  <small>{isDefault ? "default" : ""}</small>
+              <button title={workspaceFile}>
+                <Check size={13} />
+                <span className="menu-grow">{workspaceLabel(workspaceFile)}</span>
+                <small>{isDefault ? "default" : ""}</small>
+              </button>
+              {others.length > 0 && <div className="menu-caption">Recent</div>}
+              {others.map((file) => (
+                <button key={file} title={file} onClick={() => pick(() => onSwitchWorkspace(file))}>
+                  <span className="menu-indent" />
+                  <span className="menu-grow">{workspaceLabel(file)}</span>
                 </button>
-                {others.length > 0 && <div className="menu-caption">Recent</div>}
-                {others.map((file) => (
-                  <button key={file} title={file} onClick={() => pick(() => onSwitchWorkspace(file))}>
-                    <span className="menu-indent" />
-                    <span className="menu-grow">{workspaceLabel(file)}</span>
-                  </button>
-                ))}
-                <div className="menu-sep" />
-                <button onClick={() => pick(onOpenWorkspaceFile)}>
-                  <FolderOpen size={13} />
-                  Open workspace file…
+              ))}
+              <div className="menu-sep" />
+              <button onClick={() => pick(onOpenWorkspaceFile)}>
+                <FolderOpen size={13} />
+                Open workspace file…
+              </button>
+              <button onClick={() => pick(onNewWorkspace)}>
+                <FilePlus2 size={13} />
+                New workspace…
+              </button>
+              {!isDefault && (
+                <button onClick={() => pick(() => onSwitchWorkspace(defaultFile))}>
+                  <Home size={13} />
+                  Use default workspace
                 </button>
-                <button onClick={() => pick(onNewWorkspace)}>
-                  <FilePlus2 size={13} />
-                  New workspace…
-                </button>
-                {!isDefault && (
-                  <button onClick={() => pick(() => onSwitchWorkspace(defaultFile))}>
-                    <Home size={13} />
-                    Use default workspace
-                  </button>
-                )}
+              )}
             </div>
           )}
         </div>

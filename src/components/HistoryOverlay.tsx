@@ -25,7 +25,10 @@ export function HistoryOverlay({ history, onPick, onClear, onClose }: Props) {
   }, [history, filter]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
       <div className="modal history-modal">
         <header>
           <strong>Flight Recorder — {history.length} recorded request(s)</strong>
@@ -40,7 +43,12 @@ export function HistoryOverlay({ history, onPick, onClear, onClose }: Props) {
         </header>
         <label className="sidebar-search history-search">
           <Search size={13} />
-          <input autoFocus value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter by name, URL, or status…" />
+          <input
+            autoFocus
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Filter by name, URL, or status…"
+          />
         </label>
         <div className="history-list">
           {items.map((item) => (

@@ -26,7 +26,11 @@ function usesSecretVar(text: string | undefined, known: Map<string, VarInfo>): b
  * landing in the URL — query strings are commonly logged by proxies, servers, and browser
  * history, unlike headers/body.
  */
-export function analyzePreflight(request: ApiRequest, environment: Environment | null, variables: VarInfo[]): PreflightResult {
+export function analyzePreflight(
+  request: ApiRequest,
+  environment: Environment | null,
+  variables: VarInfo[]
+): PreflightResult {
   const resolved = resolveRequest(request, environment);
   const known = new Map(variables.map((v) => [v.name, v]));
   const findings: PreflightFinding[] = [];
@@ -49,14 +53,20 @@ export function analyzePreflight(request: ApiRequest, environment: Environment |
     ...(auth.type === "apikey" && auth.addTo === "query" ? [auth.key || "", auth.value || ""] : [])
   ].join(" ");
   const secretVarsInUrl = [
-    ...new Set(scanTokens(urlFields, known).filter((token) => known.get(token.name)?.secret).map((token) => token.name))
+    ...new Set(
+      scanTokens(urlFields, known)
+        .filter((token) => known.get(token.name)?.secret)
+        .map((token) => token.name)
+    )
   ];
   if (secretVarsInUrl.length) {
     findings.push({
       severity: "danger",
       message: `Secret variable${secretVarsInUrl.length > 1 ? "s" : ""} ${secretVarsInUrl
         .map((name) => `{{${name}}}`)
-        .join(", ")} used in the URL — query strings are commonly logged by proxies, servers, and browser history.`
+        .join(
+          ", "
+        )} used in the URL — query strings are commonly logged by proxies, servers, and browser history.`
     });
   }
   const literalSecretHits = scanSecretLabels(resolved.url);
@@ -70,13 +80,15 @@ export function analyzePreflight(request: ApiRequest, environment: Environment |
   const secretHeaderKeys = new Set<string>();
   for (const row of request.headers || []) {
     if (row.enabled === false || !row.key) continue;
-    if (usesSecretVar(row.key, known) || usesSecretVar(row.value, known)) secretHeaderKeys.add(resolveVariables(row.key, environment));
+    if (usesSecretVar(row.key, known) || usesSecretVar(row.value, known))
+      secretHeaderKeys.add(resolveVariables(row.key, environment));
   }
   // Authorization/API-key headers are inherently sensitive — mask them by default regardless of
   // whether the value happens to come from a variable marked secret.
   if (auth.type === "bearer" && auth.token) secretHeaderKeys.add("Authorization");
   if (auth.type === "basic") secretHeaderKeys.add("Authorization");
-  if (auth.type === "apikey" && auth.key && auth.addTo !== "query") secretHeaderKeys.add(resolveVariables(auth.key, environment));
+  if (auth.type === "apikey" && auth.key && auth.addTo !== "query")
+    secretHeaderKeys.add(resolveVariables(auth.key, environment));
 
   let bodyHasSecret = false;
   if (request.bodyType === "json" || request.bodyType === "text") {
@@ -86,7 +98,8 @@ export function analyzePreflight(request: ApiRequest, environment: Environment |
       (row) => row.enabled !== false && (usesSecretVar(row.key, known) || usesSecretVar(row.value, known))
     );
   } else if (request.bodyType === "graphql") {
-    bodyHasSecret = usesSecretVar(request.graphql?.query, known) || usesSecretVar(request.graphql?.variables, known);
+    bodyHasSecret =
+      usesSecretVar(request.graphql?.query, known) || usesSecretVar(request.graphql?.variables, known);
   }
 
   return { resolved, findings, secretHeaderKeys, bodyHasSecret };

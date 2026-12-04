@@ -89,7 +89,9 @@ function withAction(rule: ChaosRule, patch: Record<string, unknown>): ChaosRule 
 
 function methodClass(method: string): string {
   return (
-    { GET: "get", POST: "post", PUT: "put", PATCH: "patch", DELETE: "delete", WS: "ws" }[method.toUpperCase()] || "other"
+    { GET: "get", POST: "post", PUT: "put", PATCH: "patch", DELETE: "delete", WS: "ws" }[
+      method.toUpperCase()
+    ] || "other"
   );
 }
 
@@ -287,7 +289,10 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
   }, []);
 
   // Generate the device-capture QR (proxy URL) when LAN mode is live.
-  const proxyUrl = running && state?.lan && state?.lanAddress && state?.port ? `http://${state.lanAddress}:${state.port}` : "";
+  const proxyUrl =
+    running && state?.lan && state?.lanAddress && state?.port
+      ? `http://${state.lanAddress}:${state.port}`
+      : "";
   useEffect(() => {
     if (proxyUrl) void qrSvg(proxyUrl).then(setQr);
     else setQr("");
@@ -324,7 +329,15 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
   function addChaosRule() {
     void saveChaosRules([
       ...chaosRules,
-      { id: `c_${Date.now()}`, enabled: true, host: "", method: "", urlContains: "", probabilityPct: 100, action: { type: "latency", delayMs: 1000, jitterMs: 0 } }
+      {
+        id: `c_${Date.now()}`,
+        enabled: true,
+        host: "",
+        method: "",
+        urlContains: "",
+        probabilityPct: 100,
+        action: { type: "latency", delayMs: 1000, jitterMs: 0 }
+      }
     ]);
   }
 
@@ -384,7 +397,12 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
           "info"
         );
       } else {
-        notify(useSystemProxy ? "Beacon is capturing your system traffic." : `Beacon listening on 127.0.0.1:${result.port}.`, "success");
+        notify(
+          useSystemProxy
+            ? "Beacon is capturing your system traffic."
+            : `Beacon listening on 127.0.0.1:${result.port}.`,
+          "success"
+        );
       }
     } finally {
       setBusy(false);
@@ -412,7 +430,11 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
 
   async function exportHar() {
     const result = await window.orbit.beacon.exportHar();
-    if (result.ok) notify(`Exported ${result.count} exchange${result.count === 1 ? "" : "s"} to ${result.path}`, "success");
+    if (result.ok)
+      notify(
+        `Exported ${result.count} exchange${result.count === 1 ? "" : "s"} to ${result.path}`,
+        "success"
+      );
     else if (!result.canceled) notify(result.error || "Could not export the capture.", "error");
   }
 
@@ -424,7 +446,11 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
     );
     const redact = includeSecrets; // OK → redact; Cancel → raw
     const result = await window.orbit.beacon.saveSession(redact);
-    if (result.ok) notify(`Saved ${result.count} exchange${result.count === 1 ? "" : "s"}${result.redacted ? " (secrets redacted)" : " (with secrets)"} to ${result.path}`, "success");
+    if (result.ok)
+      notify(
+        `Saved ${result.count} exchange${result.count === 1 ? "" : "s"}${result.redacted ? " (secrets redacted)" : " (with secrets)"} to ${result.path}`,
+        "success"
+      );
     else if (!result.canceled) notify(result.error || "Could not save the session.", "error");
   }
 
@@ -459,9 +485,28 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
       if (!result.canceled) notify(result.error || "Could not open the session.", "error");
       return;
     }
-    const baseline = (result.session!.entries || []).filter((e) => !e.tunnel).map((e) => ({ method: e.method, path: e.path, url: e.url, status: e.status, durationMs: e.durationMs }));
-    const current = rows.filter((r) => !r.tunnel).map((r) => ({ method: r.method, path: r.path, url: r.url, status: r.status, durationMs: r.durationMs }));
-    setDiff({ name: new Date(result.session!.savedAt).toLocaleString(), result: diffSessions(baseline, current) });
+    const baseline = (result.session!.entries || [])
+      .filter((e) => !e.tunnel)
+      .map((e) => ({
+        method: e.method,
+        path: e.path,
+        url: e.url,
+        status: e.status,
+        durationMs: e.durationMs
+      }));
+    const current = rows
+      .filter((r) => !r.tunnel)
+      .map((r) => ({
+        method: r.method,
+        path: r.path,
+        url: r.url,
+        status: r.status,
+        durationMs: r.durationMs
+      }));
+    setDiff({
+      name: new Date(result.session!.savedAt).toLocaleString(),
+      result: diffSessions(baseline, current)
+    });
   }
 
   // Change decryption — applies live while running, otherwise stored for the next start.
@@ -491,7 +536,12 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
   }
 
   async function removeCert() {
-    if (!confirmDialog("Remove and untrust the Beacon certificate? HTTPS decryption will stop working until you install it again.")) return;
+    if (
+      !confirmDialog(
+        "Remove and untrust the Beacon certificate? HTTPS decryption will stop working until you install it again."
+      )
+    )
+      return;
     setCaBusy(true);
     try {
       const result = await window.orbit.beacon.caRemove();
@@ -606,7 +656,10 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
             </span>
           )}
           {running && state?.lan && (
-            <span className="beacon-tag warn-tag" title={`Reachable from other devices at ${state.lanAddress || "this machine"}:${state.port}`}>
+            <span
+              className="beacon-tag warn-tag"
+              title={`Reachable from other devices at ${state.lanAddress || "this machine"}:${state.port}`}
+            >
               <Smartphone size={11} /> device capture
             </span>
           )}
@@ -632,11 +685,17 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
         <div className="beacon-actions">
           <button
             className={`icon-btn frame ${bpEnabled ? "active bp-on" : ""}`}
-            title={bpEnabled ? "Breakpoints on — intercept & edit matching traffic" : "Enable breakpoints (intercept & edit)"}
+            title={
+              bpEnabled
+                ? "Breakpoints on — intercept & edit matching traffic"
+                : "Enable breakpoints (intercept & edit)"
+            }
             onClick={() => void toggleBreakpoints(!bpEnabled)}
           >
             <Bug size={15} />
-            {state?.breakpoints?.pending ? <span className="beacon-bp-badge">{state.breakpoints.pending}</span> : null}
+            {state?.breakpoints?.pending ? (
+              <span className="beacon-bp-badge">{state.breakpoints.pending}</span>
+            ) : null}
           </button>
           <button
             className={`icon-btn frame ${chaosEnabled ? "active chaos-on" : ""}`}
@@ -665,19 +724,44 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
               <Play size={14} /> Start capturing
             </button>
           )}
-          <button className="icon-btn frame" title="Export captured traffic (HAR)" disabled={!rows.length} onClick={() => void exportHar()}>
+          <button
+            className="icon-btn frame"
+            title="Export captured traffic (HAR)"
+            disabled={!rows.length}
+            onClick={() => void exportHar()}
+          >
             <Download size={14} />
           </button>
-          <button className="icon-btn frame" title="Save session (secrets redacted by default)" disabled={!rows.length} onClick={() => void saveSession()}>
+          <button
+            className="icon-btn frame"
+            title="Save session (secrets redacted by default)"
+            disabled={!rows.length}
+            onClick={() => void saveSession()}
+          >
             <Save size={14} />
           </button>
-          <button className="icon-btn frame" title="Open a saved session (stop capture first)" disabled={running} onClick={() => void openSession()}>
+          <button
+            className="icon-btn frame"
+            title="Open a saved session (stop capture first)"
+            disabled={running}
+            onClick={() => void openSession()}
+          >
             <FolderOpen size={14} />
           </button>
-          <button className="icon-btn frame" title="Compare a saved session with what's shown (deploy-diff)" disabled={!rows.length} onClick={() => void compareSession()}>
+          <button
+            className="icon-btn frame"
+            title="Compare a saved session with what's shown (deploy-diff)"
+            disabled={!rows.length}
+            onClick={() => void compareSession()}
+          >
             <GitCompare size={14} />
           </button>
-          <button className="icon-btn frame" title="Clear captured traffic" disabled={!rows.length} onClick={() => void clear()}>
+          <button
+            className="icon-btn frame"
+            title="Clear captured traffic"
+            disabled={!rows.length}
+            onClick={() => void clear()}
+          >
             <Eraser size={14} />
           </button>
         </div>
@@ -685,8 +769,10 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
 
       {chaosEnabled && (
         <div className="beacon-banner chaos-banner">
-          <Dices size={14} /> <strong>Chaos Mode is ON</strong> — traffic matching {chaosRules.filter((r) => r.enabled).length || 0} enabled rule
-          {chaosRules.filter((r) => r.enabled).length === 1 ? "" : "s"} may be delayed, errored, dropped, or corrupted.
+          <Dices size={14} /> <strong>Chaos Mode is ON</strong> — traffic matching{" "}
+          {chaosRules.filter((r) => r.enabled).length || 0} enabled rule
+          {chaosRules.filter((r) => r.enabled).length === 1 ? "" : "s"} may be delayed, errored, dropped, or
+          corrupted.
         </div>
       )}
 
@@ -706,246 +792,304 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
           }}
         />
       ) : (
-      <>
-      <div className="beacon-toolbar">
-        <div className="beacon-search">
-          <Search size={14} />
-          <input placeholder="Filter by URL or host…" value={query} spellCheck={false} onChange={(e) => setQuery(e.target.value)} />
-        </div>
-        <div className="beacon-chips">
-          {METHOD_FILTERS.map((m) => (
-            <button key={m} className={`beacon-chip ${method === m ? "on" : ""}`} onClick={() => setMethod(m)}>
-              {m}
-            </button>
-          ))}
-        </div>
-        <span className="beacon-count">
-          {filtered.length} / {rows.length}
-        </span>
-      </div>
-
-      <div className="beacon-body">
-        <div className="beacon-list">
-          {filtered.length ? (
-            filtered.map((row) => (
-              <button
-                key={row.id}
-                className={`beacon-row ${selectedId === row.id ? "active" : ""}`}
-                onClick={() => void openDetail(row.id)}
-              >
-                <span className={`beacon-m ${methodClass(row.method)}`}>{row.method}</span>
-                {row.replayed && <span className="beacon-replay-dot" title="Edit & Resend" />}
-                {row.chaos && <span className="beacon-chaos-dot" title={`Chaos: ${row.chaos.action}`} />}
-                <span className="beacon-scheme" title={row.decrypted ? "https (decrypted)" : row.scheme}>
-                  {row.scheme === "https" ? row.decrypted ? <LockOpen size={12} /> : <Lock size={12} /> : <Globe size={12} />}
-                </span>
-                <span className="beacon-host">{row.host}</span>
-                <span className="beacon-path">{row.path || (row.tunnel ? "(encrypted)" : "/")}</span>
-                <span className={`beacon-status ${statusClass(row)}`}>{row.error ? "ERR" : row.tunnel ? "TLS" : row.status}</span>
-                <span className="beacon-dur">{row.durationMs} ms</span>
-                <span className="beacon-size">{fmtBytes(row.resBytes)}</span>
-              </button>
-            ))
-          ) : (
-            <div className="beacon-empty">
-              {running
-                ? "Capturing… make a request from your browser or app and it will appear here."
-                : rows.length
-                  ? "No rows match the current filter."
-                  : "Press Start capturing, then use your browser or apps. Their traffic shows up live here."}
+        <>
+          <div className="beacon-toolbar">
+            <div className="beacon-search">
+              <Search size={14} />
+              <input
+                placeholder="Filter by URL or host…"
+                value={query}
+                spellCheck={false}
+                onChange={(e) => setQuery(e.target.value)}
+              />
             </div>
-          )}
-        </div>
-
-        {selectedId && (
-          <div className="beacon-detail">
-            <div className="beacon-detail-head">
-              <div className="beacon-detail-title">
-                {detail ? (
-                  <>
-                    <span className={`beacon-m ${methodClass(detail.method)}`}>{detail.method}</span>
-                    {detail.replayed && (
-                      <span className="beacon-tag replay" title="Produced by Edit & Resend">
-                        <RotateCw size={10} /> resent
-                      </span>
-                    )}
-                    {detail.chaos && (
-                      <span className="beacon-tag chaos" title={`Mutated by Chaos Mode (rule ${detail.chaos.ruleId})`}>
-                        <Dices size={10} /> chaos: {detail.chaos.action}
-                      </span>
-                    )}
-                    {(() => {
-                      if (detail.tunnel || detail.ws) return null;
-                      const g = detectGraphQL(detail.method, detail.url, detail.reqHeaders, detail.reqBody);
-                      return g.isGraphQL ? (
-                        <span className="beacon-tag gql" title="GraphQL operation">
-                          {g.operationType || "graphql"}
-                          {g.operationName ? ` ${g.operationName}` : ""}
-                        </span>
-                      ) : null;
-                    })()}
-                    <code title={detail.url}>{detail.url}</code>
-                  </>
-                ) : (
-                  <span>Loading…</span>
-                )}
-              </div>
-              <div className="beacon-detail-tools">
-                {detail && !detail.tunnel && !composing && (
-                  <>
-                    <button className="set-btn" title="Edit this request and send it again through Beacon" onClick={() => openComposer(detail)}>
-                      <RotateCw size={13} /> Edit & Resend
-                    </button>
-                    {onSaveRequest && (
-                      <button
-                        className="set-btn"
-                        title="Save as a reusable request — auto-extracts base URL, ids and tokens into {{variables}}"
-                        onClick={() => onSaveRequest(detail, true)}
-                      >
-                        <Sparkles size={13} /> Save as request
-                      </button>
-                    )}
-                    {onMockWithGhost && (
-                      <button className="set-btn" title="Serve this response from the Ghost mock server" onClick={() => onMockWithGhost(detail)}>
-                        <Ghost size={13} /> Mock with Ghost
-                      </button>
-                    )}
-                    <button className="set-btn" title="Open this request in the editor (no templatizing)" onClick={() => onReplay(detail)}>
-                      <ArrowRightToLine size={13} /> Send to editor
-                    </button>
-                  </>
-                )}
-                <button className="icon-btn" onClick={closeDetail}>
-                  <X size={15} />
+            <div className="beacon-chips">
+              {METHOD_FILTERS.map((m) => (
+                <button
+                  key={m}
+                  className={`beacon-chip ${method === m ? "on" : ""}`}
+                  onClick={() => setMethod(m)}
+                >
+                  {m}
                 </button>
-              </div>
+              ))}
+            </div>
+            <span className="beacon-count">
+              {filtered.length} / {rows.length}
+            </span>
+          </div>
+
+          <div className="beacon-body">
+            <div className="beacon-list">
+              {filtered.length ? (
+                filtered.map((row) => (
+                  <button
+                    key={row.id}
+                    className={`beacon-row ${selectedId === row.id ? "active" : ""}`}
+                    onClick={() => void openDetail(row.id)}
+                  >
+                    <span className={`beacon-m ${methodClass(row.method)}`}>{row.method}</span>
+                    {row.replayed && <span className="beacon-replay-dot" title="Edit & Resend" />}
+                    {row.chaos && <span className="beacon-chaos-dot" title={`Chaos: ${row.chaos.action}`} />}
+                    <span className="beacon-scheme" title={row.decrypted ? "https (decrypted)" : row.scheme}>
+                      {row.scheme === "https" ? (
+                        row.decrypted ? (
+                          <LockOpen size={12} />
+                        ) : (
+                          <Lock size={12} />
+                        )
+                      ) : (
+                        <Globe size={12} />
+                      )}
+                    </span>
+                    <span className="beacon-host">{row.host}</span>
+                    <span className="beacon-path">{row.path || (row.tunnel ? "(encrypted)" : "/")}</span>
+                    <span className={`beacon-status ${statusClass(row)}`}>
+                      {row.error ? "ERR" : row.tunnel ? "TLS" : row.status}
+                    </span>
+                    <span className="beacon-dur">{row.durationMs} ms</span>
+                    <span className="beacon-size">{fmtBytes(row.resBytes)}</span>
+                  </button>
+                ))
+              ) : (
+                <div className="beacon-empty">
+                  {running
+                    ? "Capturing… make a request from your browser or app and it will appear here."
+                    : rows.length
+                      ? "No rows match the current filter."
+                      : "Press Start capturing, then use your browser or apps. Their traffic shows up live here."}
+                </div>
+              )}
             </div>
 
-            {detail && composing && (
-              <div className="beacon-detail-body">
-                <div className="beacon-compose">
-                  <div className="beacon-compose-line">
-                    <select
-                      className="beacon-select method"
-                      value={composer.method}
-                      onChange={(e) => setComposer((c) => ({ ...c, method: e.target.value }))}
-                    >
-                      {["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      className="beacon-compose-url"
-                      spellCheck={false}
-                      value={composer.url}
-                      placeholder="https://api.example.com/path"
-                      onChange={(e) => setComposer((c) => ({ ...c, url: e.target.value }))}
-                    />
-                  </div>
-                  <label className="beacon-compose-field">
-                    <span>Headers</span>
-                    <textarea
-                      className="beacon-compose-area"
-                      spellCheck={false}
-                      rows={5}
-                      value={composer.headers}
-                      placeholder={"Content-Type: application/json\nAuthorization: Bearer …"}
-                      onChange={(e) => setComposer((c) => ({ ...c, headers: e.target.value }))}
-                    />
-                  </label>
-                  <label className="beacon-compose-field">
-                    <span>Body</span>
-                    <textarea
-                      className="beacon-compose-area body"
-                      spellCheck={false}
-                      rows={8}
-                      value={composer.body}
-                      placeholder="Request body (ignored for GET/HEAD)"
-                      onChange={(e) => setComposer((c) => ({ ...c, body: e.target.value }))}
-                    />
-                  </label>
-                  <div className="beacon-compose-actions">
-                    <button className="set-btn primary" disabled={resending || !composer.url.trim()} onClick={() => void resend()}>
-                      <Send size={13} /> {resending ? "Sending…" : "Send"}
-                    </button>
-                    <button className="set-btn" disabled={resending} onClick={() => setComposing(false)}>
-                      Cancel
-                    </button>
-                    <span className="beacon-compose-hint">Sent through Beacon · CR/LF in headers is rejected</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {detail && !composing && (
-              <div className="beacon-detail-body">
-                {detail.ws ? (
-                  <WsMessages detail={detail} />
-                ) : detail.tunnel ? (
-                  <div className="beacon-tunnel-note">
-                    <Lock size={28} />
-                    <strong>Encrypted HTTPS tunnel</strong>
-                    <p>{detail.note}</p>
-                    <div className="beacon-kv">
-                      <span>Host</span>
-                      <code>{detail.host}</code>
-                      <span>Bytes sent</span>
-                      <code>{fmtBytes(detail.reqBytes)}</code>
-                      <span>Bytes received</span>
-                      <code>{fmtBytes(detail.resBytes)}</code>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="beacon-detail-tabs">
-                      <button className={detailTab === "response" ? "on" : ""} onClick={() => setDetailTab("response")}>
-                        Response
-                      </button>
-                      <button className={detailTab === "request" ? "on" : ""} onClick={() => setDetailTab("request")}>
-                        Request
-                      </button>
-                    </div>
-                    {detailTab === "request" ? (
+            {selectedId && (
+              <div className="beacon-detail">
+                <div className="beacon-detail-head">
+                  <div className="beacon-detail-title">
+                    {detail ? (
                       <>
-                        <HeaderBlock title="Request headers" headers={detail.reqHeaders} />
-                        <BodyBlock
-                          title="Request body"
-                          body={detail.reqBody}
-                          mime={detail.mime}
-                          truncated={detail.reqTruncated}
-                          notify={notify}
-                        />
+                        <span className={`beacon-m ${methodClass(detail.method)}`}>{detail.method}</span>
+                        {detail.replayed && (
+                          <span className="beacon-tag replay" title="Produced by Edit & Resend">
+                            <RotateCw size={10} /> resent
+                          </span>
+                        )}
+                        {detail.chaos && (
+                          <span
+                            className="beacon-tag chaos"
+                            title={`Mutated by Chaos Mode (rule ${detail.chaos.ruleId})`}
+                          >
+                            <Dices size={10} /> chaos: {detail.chaos.action}
+                          </span>
+                        )}
+                        {(() => {
+                          if (detail.tunnel || detail.ws) return null;
+                          const g = detectGraphQL(
+                            detail.method,
+                            detail.url,
+                            detail.reqHeaders,
+                            detail.reqBody
+                          );
+                          return g.isGraphQL ? (
+                            <span className="beacon-tag gql" title="GraphQL operation">
+                              {g.operationType || "graphql"}
+                              {g.operationName ? ` ${g.operationName}` : ""}
+                            </span>
+                          ) : null;
+                        })()}
+                        <code title={detail.url}>{detail.url}</code>
                       </>
                     ) : (
+                      <span>Loading…</span>
+                    )}
+                  </div>
+                  <div className="beacon-detail-tools">
+                    {detail && !detail.tunnel && !composing && (
                       <>
-                        {detail.error && (
-                          <div className="beacon-banner warn">
-                            <AlertTriangle size={14} /> {detail.error}
-                          </div>
+                        <button
+                          className="set-btn"
+                          title="Edit this request and send it again through Beacon"
+                          onClick={() => openComposer(detail)}
+                        >
+                          <RotateCw size={13} /> Edit & Resend
+                        </button>
+                        {onSaveRequest && (
+                          <button
+                            className="set-btn"
+                            title="Save as a reusable request — auto-extracts base URL, ids and tokens into {{variables}}"
+                            onClick={() => onSaveRequest(detail, true)}
+                          >
+                            <Sparkles size={13} /> Save as request
+                          </button>
                         )}
-                        <HeaderBlock title="Response headers" headers={detail.resHeaders} />
-                        <BodyBlock
-                          title="Response body"
-                          body={detail.resBody}
-                          mime={detail.mime}
-                          truncated={detail.resTruncated}
-                          notify={notify}
-                        />
+                        {onMockWithGhost && (
+                          <button
+                            className="set-btn"
+                            title="Serve this response from the Ghost mock server"
+                            onClick={() => onMockWithGhost(detail)}
+                          >
+                            <Ghost size={13} /> Mock with Ghost
+                          </button>
+                        )}
+                        <button
+                          className="set-btn"
+                          title="Open this request in the editor (no templatizing)"
+                          onClick={() => onReplay(detail)}
+                        >
+                          <ArrowRightToLine size={13} /> Send to editor
+                        </button>
                       </>
                     )}
-                  </>
+                    <button className="icon-btn" onClick={closeDetail}>
+                      <X size={15} />
+                    </button>
+                  </div>
+                </div>
+
+                {detail && composing && (
+                  <div className="beacon-detail-body">
+                    <div className="beacon-compose">
+                      <div className="beacon-compose-line">
+                        <select
+                          className="beacon-select method"
+                          value={composer.method}
+                          onChange={(e) => setComposer((c) => ({ ...c, method: e.target.value }))}
+                        >
+                          {["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="beacon-compose-url"
+                          spellCheck={false}
+                          value={composer.url}
+                          placeholder="https://api.example.com/path"
+                          onChange={(e) => setComposer((c) => ({ ...c, url: e.target.value }))}
+                        />
+                      </div>
+                      <label className="beacon-compose-field">
+                        <span>Headers</span>
+                        <textarea
+                          className="beacon-compose-area"
+                          spellCheck={false}
+                          rows={5}
+                          value={composer.headers}
+                          placeholder={"Content-Type: application/json\nAuthorization: Bearer …"}
+                          onChange={(e) => setComposer((c) => ({ ...c, headers: e.target.value }))}
+                        />
+                      </label>
+                      <label className="beacon-compose-field">
+                        <span>Body</span>
+                        <textarea
+                          className="beacon-compose-area body"
+                          spellCheck={false}
+                          rows={8}
+                          value={composer.body}
+                          placeholder="Request body (ignored for GET/HEAD)"
+                          onChange={(e) => setComposer((c) => ({ ...c, body: e.target.value }))}
+                        />
+                      </label>
+                      <div className="beacon-compose-actions">
+                        <button
+                          className="set-btn primary"
+                          disabled={resending || !composer.url.trim()}
+                          onClick={() => void resend()}
+                        >
+                          <Send size={13} /> {resending ? "Sending…" : "Send"}
+                        </button>
+                        <button className="set-btn" disabled={resending} onClick={() => setComposing(false)}>
+                          Cancel
+                        </button>
+                        <span className="beacon-compose-hint">
+                          Sent through Beacon · CR/LF in headers is rejected
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {detail && !composing && (
+                  <div className="beacon-detail-body">
+                    {detail.ws ? (
+                      <WsMessages detail={detail} />
+                    ) : detail.tunnel ? (
+                      <div className="beacon-tunnel-note">
+                        <Lock size={28} />
+                        <strong>Encrypted HTTPS tunnel</strong>
+                        <p>{detail.note}</p>
+                        <div className="beacon-kv">
+                          <span>Host</span>
+                          <code>{detail.host}</code>
+                          <span>Bytes sent</span>
+                          <code>{fmtBytes(detail.reqBytes)}</code>
+                          <span>Bytes received</span>
+                          <code>{fmtBytes(detail.resBytes)}</code>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="beacon-detail-tabs">
+                          <button
+                            className={detailTab === "response" ? "on" : ""}
+                            onClick={() => setDetailTab("response")}
+                          >
+                            Response
+                          </button>
+                          <button
+                            className={detailTab === "request" ? "on" : ""}
+                            onClick={() => setDetailTab("request")}
+                          >
+                            Request
+                          </button>
+                        </div>
+                        {detailTab === "request" ? (
+                          <>
+                            <HeaderBlock title="Request headers" headers={detail.reqHeaders} />
+                            <BodyBlock
+                              title="Request body"
+                              body={detail.reqBody}
+                              mime={detail.mime}
+                              truncated={detail.reqTruncated}
+                              notify={notify}
+                            />
+                          </>
+                        ) : (
+                          <>
+                            {detail.error && (
+                              <div className="beacon-banner warn">
+                                <AlertTriangle size={14} /> {detail.error}
+                              </div>
+                            )}
+                            <HeaderBlock title="Response headers" headers={detail.resHeaders} />
+                            <BodyBlock
+                              title="Response body"
+                              body={detail.resBody}
+                              mime={detail.mime}
+                              truncated={detail.resTruncated}
+                              notify={notify}
+                            />
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
             )}
           </div>
-        )}
-      </div>
-      </>
+        </>
       )}
 
-      {bpQueue[0] && <BreakpointModal key={bpQueue[0].id} event={bpQueue[0]} count={bpQueue.length} onResolve={resolveBp} />}
+      {bpQueue[0] && (
+        <BreakpointModal
+          key={bpQueue[0].id}
+          event={bpQueue[0]}
+          count={bpQueue.length}
+          onResolve={resolveBp}
+        />
+      )}
 
       {diff && <SessionDiffModal name={diff.name} result={diff.result} onClose={() => setDiff(null)} />}
 
@@ -971,13 +1115,18 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                   />
                   <span className="beacon-set-label">
                     Auto-route system traffic
-                    <small>Point this computer's proxy at Beacon automatically (Windows). {running ? "Applies on the next start." : ""}</small>
+                    <small>
+                      Point this computer's proxy at Beacon automatically (Windows).{" "}
+                      {running ? "Applies on the next start." : ""}
+                    </small>
                   </span>
                 </label>
                 <label className="beacon-set-field">
                   <span className="beacon-set-label">
                     Max captured body size
-                    <small>Larger responses still pass through in full; only the captured copy is trimmed.</small>
+                    <small>
+                      Larger responses still pass through in full; only the captured copy is trimmed.
+                    </small>
                   </span>
                   <select
                     className="beacon-select"
@@ -996,35 +1145,51 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
               <section className="beacon-set-group">
                 <div className="beacon-set-title">Device capture (mobile)</div>
                 <label className="beacon-set-row">
-                  <input type="checkbox" checked={lan} disabled={running} onChange={(e) => setLan(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={lan}
+                    disabled={running}
+                    onChange={(e) => setLan(e.target.checked)}
+                  />
                   <span className="beacon-set-label">
                     Allow capture from other devices (LAN)
                     <small>
-                      Binds the proxy to your network so a phone can route through it. Off by default; reverts to
-                      localhost-only on stop. {running ? "Applies on the next start." : ""}
+                      Binds the proxy to your network so a phone can route through it. Off by default; reverts
+                      to localhost-only on stop. {running ? "Applies on the next start." : ""}
                     </small>
                   </span>
                 </label>
                 {lan && !running && (
                   <div className="beacon-banner warn">
-                    <AlertTriangle size={14} /> While on, anyone on your network can use this machine as a proxy. Only enable on trusted networks.
+                    <AlertTriangle size={14} /> While on, anyone on your network can use this machine as a
+                    proxy. Only enable on trusted networks.
                   </div>
                 )}
                 {proxyUrl && (
                   <div className="beacon-device">
-                    {qr ? <div className="beacon-qr" aria-label="Proxy QR code" dangerouslySetInnerHTML={{ __html: qr }} /> : null}
+                    {qr ? (
+                      <div
+                        className="beacon-qr"
+                        aria-label="Proxy QR code"
+                        dangerouslySetInnerHTML={{ __html: qr }}
+                      />
+                    ) : null}
                     <div className="beacon-device-steps">
                       <p>On your phone (same Wi-Fi):</p>
                       <ol>
                         <li>
-                          Set the Wi-Fi HTTP proxy to <code>{state?.lanAddress}</code> port <code>{state?.port}</code>.
+                          Set the Wi-Fi HTTP proxy to <code>{state?.lanAddress}</code> port{" "}
+                          <code>{state?.port}</code>.
                         </li>
                         <li>
-                          To see HTTPS, open <code>{proxyUrl}/cert</code> in the phone's browser and trust the downloaded
-                          certificate (also enable <strong>Decrypt HTTPS</strong> below).
+                          To see HTTPS, open <code>{proxyUrl}/cert</code> in the phone's browser and trust the
+                          downloaded certificate (also enable <strong>Decrypt HTTPS</strong> below).
                         </li>
                       </ol>
-                      <button className="set-btn" onClick={() => void navigator.clipboard.writeText(proxyUrl)}>
+                      <button
+                        className="set-btn"
+                        onClick={() => void navigator.clipboard.writeText(proxyUrl)}
+                      >
                         <Copy size={13} /> Copy proxy URL
                       </button>
                     </div>
@@ -1035,27 +1200,44 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
               <section className="beacon-set-group">
                 <div className="beacon-set-title">Breakpoints (intercept &amp; edit)</div>
                 <label className="beacon-set-row">
-                  <input type="checkbox" checked={bpEnabled} onChange={(e) => void toggleBreakpoints(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={bpEnabled}
+                    onChange={(e) => void toggleBreakpoints(e.target.checked)}
+                  />
                   <span className="beacon-set-label">
                     Enable breakpoints
-                    <small>Pause matching traffic so you can edit it before it continues. Other requests flow normally.</small>
+                    <small>
+                      Pause matching traffic so you can edit it before it continues. Other requests flow
+                      normally.
+                    </small>
                   </span>
                 </label>
                 <div className="beacon-bp-rules">
-                  {bpRules.length === 0 && <p className="beacon-muted">No rules yet — add one to choose what pauses.</p>}
+                  {bpRules.length === 0 && (
+                    <p className="beacon-muted">No rules yet — add one to choose what pauses.</p>
+                  )}
                   {bpRules.map((rule) => (
                     <div className="beacon-bp-rule" key={rule.id}>
                       <input
                         type="checkbox"
                         checked={rule.enabled}
                         title="Enable this rule"
-                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, enabled: e.target.checked } : r)))}
+                        onChange={(e) =>
+                          void saveRules(
+                            bpRules.map((r) => (r.id === rule.id ? { ...r, enabled: e.target.checked } : r))
+                          )
+                        }
                       />
                       <select
                         className="beacon-select"
                         value={rule.method}
                         title="Method"
-                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, method: e.target.value } : r)))}
+                        onChange={(e) =>
+                          void saveRules(
+                            bpRules.map((r) => (r.id === rule.id ? { ...r, method: e.target.value } : r))
+                          )
+                        }
                       >
                         <option value="">Any</option>
                         {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
@@ -1069,26 +1251,46 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                         placeholder="host contains"
                         spellCheck={false}
                         value={rule.host}
-                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, host: e.target.value } : r)))}
+                        onChange={(e) =>
+                          void saveRules(
+                            bpRules.map((r) => (r.id === rule.id ? { ...r, host: e.target.value } : r))
+                          )
+                        }
                       />
                       <input
                         className="beacon-bp-input"
                         placeholder="url contains"
                         spellCheck={false}
                         value={rule.urlContains}
-                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, urlContains: e.target.value } : r)))}
+                        onChange={(e) =>
+                          void saveRules(
+                            bpRules.map((r) => (r.id === rule.id ? { ...r, urlContains: e.target.value } : r))
+                          )
+                        }
                       />
                       <select
                         className="beacon-select"
                         value={rule.stage}
                         title="When to pause"
-                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, stage: e.target.value as BeaconBreakpointRule["stage"] } : r)))}
+                        onChange={(e) =>
+                          void saveRules(
+                            bpRules.map((r) =>
+                              r.id === rule.id
+                                ? { ...r, stage: e.target.value as BeaconBreakpointRule["stage"] }
+                                : r
+                            )
+                          )
+                        }
                       >
                         <option value="request">Req</option>
                         <option value="response">Res</option>
                         <option value="both">Both</option>
                       </select>
-                      <button className="icon-btn sm" title="Remove rule" onClick={() => void saveRules(bpRules.filter((r) => r.id !== rule.id))}>
+                      <button
+                        className="icon-btn sm"
+                        title="Remove rule"
+                        onClick={() => void saveRules(bpRules.filter((r) => r.id !== rule.id))}
+                      >
                         <Trash2 size={13} />
                       </button>
                     </div>
@@ -1102,14 +1304,23 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
               <section className="beacon-set-group">
                 <div className="beacon-set-title">Chaos Mode (fault injection)</div>
                 <label className="beacon-set-row">
-                  <input type="checkbox" checked={chaosEnabled} onChange={(e) => void toggleChaos(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={chaosEnabled}
+                    onChange={(e) => void toggleChaos(e.target.checked)}
+                  />
                   <span className="beacon-set-label">
                     Enable Chaos Mode
-                    <small>Inject latency, forced errors, dropped connections, or corrupted bodies into matching traffic — see how your client handles real-world failures.</small>
+                    <small>
+                      Inject latency, forced errors, dropped connections, or corrupted bodies into matching
+                      traffic — see how your client handles real-world failures.
+                    </small>
                   </span>
                 </label>
                 <div className="beacon-chaos-rules">
-                  {chaosRules.length === 0 && <p className="beacon-muted">No rules yet — add one to choose what breaks.</p>}
+                  {chaosRules.length === 0 && (
+                    <p className="beacon-muted">No rules yet — add one to choose what breaks.</p>
+                  )}
                   {chaosRules.map((rule) => (
                     <div className="beacon-chaos-rule" key={rule.id}>
                       <div className="beacon-chaos-rule-row">
@@ -1117,13 +1328,23 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                           type="checkbox"
                           checked={rule.enabled}
                           title="Enable this rule"
-                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, enabled: e.target.checked } : r)))}
+                          onChange={(e) =>
+                            void saveChaosRules(
+                              chaosRules.map((r) =>
+                                r.id === rule.id ? { ...r, enabled: e.target.checked } : r
+                              )
+                            )
+                          }
                         />
                         <select
                           className="beacon-select"
                           value={rule.method}
                           title="Method"
-                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, method: e.target.value } : r)))}
+                          onChange={(e) =>
+                            void saveChaosRules(
+                              chaosRules.map((r) => (r.id === rule.id ? { ...r, method: e.target.value } : r))
+                            )
+                          }
                         >
                           <option value="">Any</option>
                           {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
@@ -1137,14 +1358,24 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                           placeholder="host contains"
                           spellCheck={false}
                           value={rule.host}
-                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, host: e.target.value } : r)))}
+                          onChange={(e) =>
+                            void saveChaosRules(
+                              chaosRules.map((r) => (r.id === rule.id ? { ...r, host: e.target.value } : r))
+                            )
+                          }
                         />
                         <input
                           className="beacon-bp-input"
                           placeholder="url contains"
                           spellCheck={false}
                           value={rule.urlContains}
-                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, urlContains: e.target.value } : r)))}
+                          onChange={(e) =>
+                            void saveChaosRules(
+                              chaosRules.map((r) =>
+                                r.id === rule.id ? { ...r, urlContains: e.target.value } : r
+                              )
+                            )
+                          }
                         />
                         <input
                           className="beacon-chaos-pct"
@@ -1154,7 +1385,11 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                           title="Probability this rule fires when matched"
                           value={rule.probabilityPct}
                           onChange={(e) =>
-                            void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, probabilityPct: Number(e.target.value) } : r)))
+                            void saveChaosRules(
+                              chaosRules.map((r) =>
+                                r.id === rule.id ? { ...r, probabilityPct: Number(e.target.value) } : r
+                              )
+                            )
                           }
                         />
                         <span className="beacon-chaos-pct-suffix">%</span>
@@ -1164,7 +1399,14 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                           title="What happens when this rule fires"
                           onChange={(e) =>
                             void saveChaosRules(
-                              chaosRules.map((r) => (r.id === rule.id ? { ...r, action: defaultChaosAction(e.target.value as ChaosAction["type"]) } : r))
+                              chaosRules.map((r) =>
+                                r.id === rule.id
+                                  ? {
+                                      ...r,
+                                      action: defaultChaosAction(e.target.value as ChaosAction["type"])
+                                    }
+                                  : r
+                              )
                             )
                           }
                         >
@@ -1173,7 +1415,11 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                           <option value="drop">Drop</option>
                           <option value="corrupt">Corrupt</option>
                         </select>
-                        <button className="icon-btn sm" title="Remove rule" onClick={() => void saveChaosRules(chaosRules.filter((r) => r.id !== rule.id))}>
+                        <button
+                          className="icon-btn sm"
+                          title="Remove rule"
+                          onClick={() => void saveChaosRules(chaosRules.filter((r) => r.id !== rule.id))}
+                        >
                           <Trash2 size={13} />
                         </button>
                       </div>
@@ -1187,7 +1433,15 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                                 min={0}
                                 max={60000}
                                 value={rule.action.delayMs}
-                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { delayMs: Number(e.target.value) }) : r)))}
+                                onChange={(e) =>
+                                  void saveChaosRules(
+                                    chaosRules.map((r) =>
+                                      r.id === rule.id
+                                        ? withAction(r, { delayMs: Number(e.target.value) })
+                                        : r
+                                    )
+                                  )
+                                }
                               />{" "}
                               ms
                             </label>
@@ -1198,7 +1452,15 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                                 min={0}
                                 max={60000}
                                 value={rule.action.jitterMs}
-                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { jitterMs: Number(e.target.value) }) : r)))}
+                                onChange={(e) =>
+                                  void saveChaosRules(
+                                    chaosRules.map((r) =>
+                                      r.id === rule.id
+                                        ? withAction(r, { jitterMs: Number(e.target.value) })
+                                        : r
+                                    )
+                                  )
+                                }
                               />{" "}
                               ms
                             </label>
@@ -1213,7 +1475,13 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                                 min={100}
                                 max={599}
                                 value={rule.action.status}
-                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { status: Number(e.target.value) }) : r)))}
+                                onChange={(e) =>
+                                  void saveChaosRules(
+                                    chaosRules.map((r) =>
+                                      r.id === rule.id ? withAction(r, { status: Number(e.target.value) }) : r
+                                    )
+                                  )
+                                }
                               />
                             </label>
                             <label className="grow">
@@ -1222,7 +1490,13 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                                 placeholder='{"error":"..."} (blank = default)'
                                 spellCheck={false}
                                 value={rule.action.body}
-                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { body: e.target.value }) : r)))}
+                                onChange={(e) =>
+                                  void saveChaosRules(
+                                    chaosRules.map((r) =>
+                                      r.id === rule.id ? withAction(r, { body: e.target.value }) : r
+                                    )
+                                  )
+                                }
                               />
                             </label>
                           </>
@@ -1232,7 +1506,13 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                             <select
                               className="beacon-select"
                               value={rule.action.mode}
-                              onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { mode: e.target.value }) : r)))}
+                              onChange={(e) =>
+                                void saveChaosRules(
+                                  chaosRules.map((r) =>
+                                    r.id === rule.id ? withAction(r, { mode: e.target.value }) : r
+                                  )
+                                )
+                              }
                             >
                               <option value="truncate">Truncate at</option>
                               <option value="flip">Flip</option>
@@ -1243,7 +1523,15 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                                   type="number"
                                   min={0}
                                   value={rule.action.bytes}
-                                  onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { bytes: Number(e.target.value) }) : r)))}
+                                  onChange={(e) =>
+                                    void saveChaosRules(
+                                      chaosRules.map((r) =>
+                                        r.id === rule.id
+                                          ? withAction(r, { bytes: Number(e.target.value) })
+                                          : r
+                                      )
+                                    )
+                                  }
                                 />{" "}
                                 bytes
                               </label>
@@ -1254,14 +1542,26 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                                   min={0}
                                   max={100}
                                   value={rule.action.percent}
-                                  onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { percent: Number(e.target.value) }) : r)))}
+                                  onChange={(e) =>
+                                    void saveChaosRules(
+                                      chaosRules.map((r) =>
+                                        r.id === rule.id
+                                          ? withAction(r, { percent: Number(e.target.value) })
+                                          : r
+                                      )
+                                    )
+                                  }
                                 />{" "}
                                 % of bytes
                               </label>
                             )}
                           </>
                         )}
-                        {rule.action.type === "drop" && <span className="beacon-muted">Resets the connection — no response is ever sent.</span>}
+                        {rule.action.type === "drop" && (
+                          <span className="beacon-muted">
+                            Resets the connection — no response is ever sent.
+                          </span>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -1270,32 +1570,49 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
                   </button>
                 </div>
                 <p className="beacon-set-note">
-                  <AlertTriangle size={12} /> Chaos rules for <code>https://</code> targets only fire when HTTPS decryption is enabled for that host —
-                  otherwise the traffic blind-tunnels and rules never match.
+                  <AlertTriangle size={12} /> Chaos rules for <code>https://</code> targets only fire when
+                  HTTPS decryption is enabled for that host — otherwise the traffic blind-tunnels and rules
+                  never match.
                 </p>
               </section>
 
               <section className="beacon-set-group">
                 <div className="beacon-set-title">HTTPS decryption</div>
                 <label className="beacon-set-row">
-                  <input type="checkbox" checked={decryptValue} onChange={(e) => void changeDecrypt(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={decryptValue}
+                    onChange={(e) => void changeDecrypt(e.target.checked)}
+                  />
                   <span className="beacon-set-label">
                     Decrypt HTTPS
-                    <small>See request/response contents for HTTPS. Requires the trusted certificate below.</small>
+                    <small>
+                      See request/response contents for HTTPS. Requires the trusted certificate below.
+                    </small>
                   </span>
                 </label>
                 <label className="beacon-set-row">
-                  <input type="checkbox" checked={verifyValue} onChange={(e) => void changeVerify(e.target.checked)} />
+                  <input
+                    type="checkbox"
+                    checked={verifyValue}
+                    onChange={(e) => void changeVerify(e.target.checked)}
+                  />
                   <span className="beacon-set-label">
                     Verify upstream certificates <span className="beacon-verify-rec">(recommended)</span>
                     {!verifyValue && <span className="beacon-verify-warn">off</span>}
-                    <small>Validate the real server's certificate. Turn off only for a trusted host whose chain can't be built.</small>
+                    <small>
+                      Validate the real server's certificate. Turn off only for a trusted host whose chain
+                      can't be built.
+                    </small>
                   </span>
                 </label>
                 <div className="beacon-set-field column">
                   <span className="beacon-set-label">
                     Decrypt only these hosts
-                    <small>One host per line (e.g. <code>api.example.com</code> or <code>*.example.com</code>). Leave blank to decrypt all. Others stay encrypted tunnels.</small>
+                    <small>
+                      One host per line (e.g. <code>api.example.com</code> or <code>*.example.com</code>).
+                      Leave blank to decrypt all. Others stay encrypted tunnels.
+                    </small>
                   </span>
                   <textarea
                     className="beacon-hosts"
@@ -1341,8 +1658,9 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
               </section>
 
               <p className="beacon-set-note">
-                <ShieldCheck size={12} /> The decryption certificate is unique to this machine and its private key is encrypted by your OS.
-                Captured traffic stays in memory only and is never written to disk.
+                <ShieldCheck size={12} /> The decryption certificate is unique to this machine and its private
+                key is encrypted by your OS. Captured traffic stays in memory only and is never written to
+                disk.
               </p>
             </div>
           </aside>
@@ -1352,7 +1670,15 @@ export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunning
   );
 }
 
-function SessionDiffModal({ name, result, onClose }: { name: string; result: SessionDiff; onClose: () => void }) {
+function SessionDiffModal({
+  name,
+  result,
+  onClose
+}: {
+  name: string;
+  result: SessionDiff;
+  onClose: () => void;
+}) {
   const empty = !result.added.length && !result.removed.length && !result.changed.length;
   return (
     <div className="beacon-bp-scrim" onClick={onClose}>
@@ -1417,7 +1743,8 @@ function WsMessages({ detail }: { detail: BeaconDetail }) {
       <div className="beacon-section-title">
         <span>WebSocket messages</span>
         <span className="beacon-body-meta">
-          {messages.length} frame{messages.length === 1 ? "" : "s"} · ↑ {fmtBytes(detail.reqBytes)} ↓ {fmtBytes(detail.resBytes)}
+          {messages.length} frame{messages.length === 1 ? "" : "s"} · ↑ {fmtBytes(detail.reqBytes)} ↓{" "}
+          {fmtBytes(detail.resBytes)}
         </span>
       </div>
       {messages.length === 0 ? (
@@ -1456,8 +1783,19 @@ function BreakpointModal({
   const cont = () =>
     onResolve(
       isReq
-        ? { action: "continue", method: method.trim() || event.method, url: url.trim() || event.url, reqHeaders: parseHeaderText(headers), reqBody: body }
-        : { action: "continue", status: Number(status) || event.status, resHeaders: parseHeaderText(headers), resBody: body }
+        ? {
+            action: "continue",
+            method: method.trim() || event.method,
+            url: url.trim() || event.url,
+            reqHeaders: parseHeaderText(headers),
+            reqBody: body
+          }
+        : {
+            action: "continue",
+            status: Number(status) || event.status,
+            resHeaders: parseHeaderText(headers),
+            resBody: body
+          }
     );
 
   return (
@@ -1473,28 +1811,54 @@ function BreakpointModal({
         <div className="beacon-bp-body">
           {isReq ? (
             <div className="beacon-compose-line">
-              <select className="beacon-select method" value={method} onChange={(e) => setMethod(e.target.value)}>
+              <select
+                className="beacon-select method"
+                value={method}
+                onChange={(e) => setMethod(e.target.value)}
+              >
                 {["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>
                 ))}
               </select>
-              <input className="beacon-compose-url" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input
+                className="beacon-compose-url"
+                spellCheck={false}
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+              />
             </div>
           ) : (
             <label className="beacon-compose-field">
               <span>Status code</span>
-              <input className="beacon-bp-input" spellCheck={false} value={status} onChange={(e) => setStatus(e.target.value)} />
+              <input
+                className="beacon-bp-input"
+                spellCheck={false}
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+              />
             </label>
           )}
           <label className="beacon-compose-field">
             <span>{isReq ? "Request headers" : "Response headers"}</span>
-            <textarea className="beacon-compose-area" spellCheck={false} rows={4} value={headers} onChange={(e) => setHeaders(e.target.value)} />
+            <textarea
+              className="beacon-compose-area"
+              spellCheck={false}
+              rows={4}
+              value={headers}
+              onChange={(e) => setHeaders(e.target.value)}
+            />
           </label>
           <label className="beacon-compose-field">
             <span>{isReq ? "Request body" : "Response body"}</span>
-            <textarea className="beacon-compose-area body" spellCheck={false} rows={7} value={body} onChange={(e) => setBody(e.target.value)} />
+            <textarea
+              className="beacon-compose-area body"
+              spellCheck={false}
+              rows={7}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
           </label>
         </div>
         <div className="beacon-bp-actions">

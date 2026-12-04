@@ -1,7 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRightLeft, ClipboardPaste, Copy, Scissors, Variable as VariableIcon } from "lucide-react";
-import { activeQuery, filterVariables, scanTokens, SCOPE_META, type VarInfo, type VarToken } from "../lib/variable-scan";
+import {
+  activeQuery,
+  filterVariables,
+  scanTokens,
+  SCOPE_META,
+  type VarInfo,
+  type VarToken
+} from "../lib/variable-scan";
 
 /** Scopes the right-click "Set as variable" popup can target, each pre-resolved to a display label by the caller. */
 export type QuickVariableScope = "global" | "collection" | "environment";
@@ -27,7 +34,15 @@ type Props = {
 };
 
 type MenuState = { x: number; y: number; selStart: number; selEnd: number; selectedText: string };
-type NamingState = { x: number; y: number; selStart: number; selEnd: number; value: string; name: string; scope: QuickVariableScope };
+type NamingState = {
+  x: number;
+  y: number;
+  selStart: number;
+  selEnd: number;
+  value: string;
+  name: string;
+  scope: QuickVariableScope;
+};
 
 const MENU_W = 190;
 const MENU_H = 170;
@@ -59,9 +74,13 @@ function TokenTooltip({ token, known }: { token: VarToken; known: Map<string, Va
           Generated fresh on every send. Preview: <code>{info.value}</code>
         </p>
       ) : info.scope === "local" ? (
-        <p className="vf-tokentip-note">Set by a script (ot.setVar) — value is only known once the script runs.</p>
+        <p className="vf-tokentip-note">
+          Set by a script (ot.setVar) — value is only known once the script runs.
+        </p>
       ) : info.secret ? (
-        <div className="vf-tokentip-val secret">•••••••• <span className="vf-tokentip-secret-note">secret — masked</span></div>
+        <div className="vf-tokentip-val secret">
+          •••••••• <span className="vf-tokentip-secret-note">secret — masked</span>
+        </div>
       ) : (
         <div className="vf-tokentip-val">{info.value ? info.value : <em>(empty)</em>}</div>
       )}
@@ -109,9 +128,15 @@ export function VariableField({
 
   const known = useMemo(() => new Map(variables.map((v) => [v.name, v])), [variables]);
   const tokens = useMemo(() => scanTokens(value, known), [value, known]);
-  const suggestions = useMemo(() => (open ? filterVariables(variables, query) : []), [open, variables, query]);
+  const suggestions = useMemo(
+    () => (open ? filterVariables(variables, query) : []),
+    [open, variables, query]
+  );
 
-  const unknown = useMemo(() => [...new Set(tokens.filter((t) => t.scope === null).map((t) => t.name))], [tokens]);
+  const unknown = useMemo(
+    () => [...new Set(tokens.filter((t) => t.scope === null).map((t) => t.name))],
+    [tokens]
+  );
 
   // Segments for the highlight backdrop: plain runs interleaved with colored token spans.
   const segments = useMemo(() => {
@@ -219,7 +244,9 @@ export function VariableField({
   // into pointer-events (see .vf-token in styles.css) purely so they show up in that stack.
   function handleMouseMove(event: React.MouseEvent<HTMLInputElement | HTMLTextAreaElement>) {
     const stack = document.elementsFromPoint(event.clientX, event.clientY);
-    const hit = stack.find((node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute("data-token-idx"));
+    const hit = stack.find(
+      (node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute("data-token-idx")
+    );
     const idx = hit ? Number(hit.getAttribute("data-token-idx")) : null;
     if (idx === lastHoverIdxRef.current) return;
     lastHoverIdxRef.current = idx;
@@ -330,7 +357,9 @@ export function VariableField({
     const target = hasSelection ? menu.selectedText : el.value;
     try {
       const transformed = fn(target);
-      const next = hasSelection ? el.value.slice(0, menu.selStart) + transformed + el.value.slice(menu.selEnd) : transformed;
+      const next = hasSelection
+        ? el.value.slice(0, menu.selStart) + transformed + el.value.slice(menu.selEnd)
+        : transformed;
       onChange(next);
       setMenu(null);
       const caret = hasSelection ? menu.selStart + transformed.length : transformed.length;
@@ -345,7 +374,8 @@ export function VariableField({
 
   function openSetVariable() {
     if (!menu || menu.selStart === menu.selEnd || !quickVariable || quickVariable.scopes.length === 0) return;
-    const defaultScope = quickVariable.scopes.find((s) => s.id === "environment")?.id || quickVariable.scopes[0].id;
+    const defaultScope =
+      quickVariable.scopes.find((s) => s.id === "environment")?.id || quickVariable.scopes[0].id;
     setNaming({
       x: menu.x,
       y: menu.y,
@@ -406,13 +436,12 @@ export function VariableField({
       <div className="vf-backdrop" ref={backdropRef} aria-hidden="true">
         {segments}
       </div>
-      {multiline ? (
-        <textarea {...shared} />
-      ) : (
-        <input type="text" {...shared} />
-      )}
+      {multiline ? <textarea {...shared} /> : <input type="text" {...shared} />}
       {unknown.length > 0 && (
-        <span className="vf-warn" title={`Unknown variable${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`}>
+        <span
+          className="vf-warn"
+          title={`Unknown variable${unknown.length > 1 ? "s" : ""}: ${unknown.join(", ")}`}
+        >
           !
         </span>
       )}
@@ -446,10 +475,20 @@ export function VariableField({
       {menu &&
         createPortal(
           <div className="vf-menu" style={{ left: menu.x, top: menu.y }} ref={menuRef}>
-            <button type="button" className="vf-menu-item" disabled={menu.selStart === menu.selEnd} onClick={() => void doCut()}>
+            <button
+              type="button"
+              className="vf-menu-item"
+              disabled={menu.selStart === menu.selEnd}
+              onClick={() => void doCut()}
+            >
               <Scissors size={13} /> Cut
             </button>
-            <button type="button" className="vf-menu-item" disabled={menu.selStart === menu.selEnd} onClick={() => void doCopy()}>
+            <button
+              type="button"
+              className="vf-menu-item"
+              disabled={menu.selStart === menu.selEnd}
+              onClick={() => void doCopy()}
+            >
               <Copy size={13} /> Copy
             </button>
             <button type="button" className="vf-menu-item" onClick={() => void doPaste()}>
@@ -458,10 +497,18 @@ export function VariableField({
             {showEncodeDecode && (
               <>
                 <div className="vf-menu-sep" />
-                <button type="button" className="vf-menu-item" onClick={() => applyTransform(encodeURIComponent)}>
+                <button
+                  type="button"
+                  className="vf-menu-item"
+                  onClick={() => applyTransform(encodeURIComponent)}
+                >
                   <ArrowRightLeft size={13} /> EncodeURIComponent
                 </button>
-                <button type="button" className="vf-menu-item" onClick={() => applyTransform(decodeURIComponent)}>
+                <button
+                  type="button"
+                  className="vf-menu-item"
+                  onClick={() => applyTransform(decodeURIComponent)}
+                >
                   <ArrowRightLeft size={13} /> DecodeURIComponent
                 </button>
                 {menuError && <div className="vf-menu-error">{menuError}</div>}
@@ -470,7 +517,12 @@ export function VariableField({
             {showSetVariable && (
               <>
                 <div className="vf-menu-sep" />
-                <button type="button" className="vf-menu-item" disabled={menu.selStart === menu.selEnd} onClick={openSetVariable}>
+                <button
+                  type="button"
+                  className="vf-menu-item"
+                  disabled={menu.selStart === menu.selEnd}
+                  onClick={openSetVariable}
+                >
                   <VariableIcon size={13} /> Set as variable
                 </button>
               </>
@@ -521,7 +573,12 @@ export function VariableField({
               <button type="button" className="vf-namepop-cancel" onClick={() => setNaming(null)}>
                 Cancel
               </button>
-              <button type="button" className="vf-namepop-save" disabled={!naming.name.trim()} onClick={commitSetVariable}>
+              <button
+                type="button"
+                className="vf-namepop-save"
+                disabled={!naming.name.trim()}
+                onClick={commitSetVariable}
+              >
                 Save
               </button>
             </div>

@@ -161,7 +161,9 @@ contextBridge.exposeInMainWorld("orbit", {
     meta: (requestId) => ipcRenderer.invoke("oauth:meta", requestId),
     setSecret: (requestId, secret) => ipcRenderer.invoke("oauth:setSecret", requestId, secret),
     clearToken: (requestId) => ipcRenderer.invoke("oauth:clearToken", requestId),
-    authorize: (requestId, config, environment) => ipcRenderer.invoke("oauth:authorize", requestId, config, environment),
-    fetchToken: (requestId, config, environment) => ipcRenderer.invoke("oauth:fetchToken", requestId, config, environment)
+    authorize: (requestId, config, environment) =>
+      ipcRenderer.invoke("oauth:authorize", requestId, config, environment),
+    fetchToken: (requestId, config, environment) =>
+      ipcRenderer.invoke("oauth:fetchToken", requestId, config, environment)
   }
 });

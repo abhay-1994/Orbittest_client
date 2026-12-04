@@ -73,7 +73,13 @@ describe("moveRequest", () => {
 
   it("preserves every other field of the moved request", () => {
     const input = fixture();
-    input[0].requests[0] = req({ id: "r1", name: "Login", folder: "Auth", url: "https://x/login", testScript: "ot.test('a',()=>{})" });
+    input[0].requests[0] = req({
+      id: "r1",
+      name: "Login",
+      folder: "Auth",
+      url: "https://x/login",
+      testScript: "ot.test('a',()=>{})"
+    });
     const result = moveRequest(input, "col-a", "r1", { collectionId: "col-b", folder: "Ops" });
     const moved = result!.collections[1].requests.at(-1)!;
     expect(moved.url).toBe("https://x/login");

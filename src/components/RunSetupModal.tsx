@@ -73,7 +73,8 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
   useEffect(() => {
     if (!initial?.dataFilePath) return;
     void window.orbit.io.readDataFile(initial.dataFilePath).then((res) => {
-      if (res.ok && res.content) applyDataset(res.content, initial.dataFileName || "data", initial.dataFilePath!);
+      if (res.ok && res.content)
+        applyDataset(res.content, initial.dataFileName || "data", initial.dataFilePath!);
       else setDataError("Previously-used data file could not be read — re-attach it.");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -94,7 +95,8 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
     setIterations(1);
   };
 
-  const toggle = (id: string) => setItems((prev) => prev.map((it) => (it.id === id ? { ...it, enabled: !it.enabled } : it)));
+  const toggle = (id: string) =>
+    setItems((prev) => prev.map((it) => (it.id === id ? { ...it, enabled: !it.enabled } : it)));
   const setAll = (enabled: boolean) => setItems((prev) => prev.map((it) => ({ ...it, enabled })));
   const move = (index: number, dir: -1 | 1) =>
     setItems((prev) => {
@@ -106,7 +108,9 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
     });
 
   const hasData = rows.length > 0;
-  const effectiveIterations = hasData ? Math.min(Math.max(1, iterations), rows.length) : Math.max(1, iterations);
+  const effectiveIterations = hasData
+    ? Math.min(Math.max(1, iterations), rows.length)
+    : Math.max(1, iterations);
   const selectedIds = items.filter((it) => it.enabled).map((it) => it.id);
 
   const run = () => {
@@ -149,8 +153,12 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
             <div className="runsetup-label-row">
               <label className="runsetup-label">Requests (run order)</label>
               <div>
-                <button className="link-btn" onClick={() => setAll(true)}>Select all</button>
-                <button className="link-btn" onClick={() => setAll(false)}>None</button>
+                <button className="link-btn" onClick={() => setAll(true)}>
+                  Select all
+                </button>
+                <button className="link-btn" onClick={() => setAll(false)}>
+                  None
+                </button>
               </div>
             </div>
             <div className="runsetup-reqs">
@@ -159,10 +167,20 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
                   <input type="checkbox" checked={it.enabled} onChange={() => toggle(it.id)} />
                   <span className={`method-badge ${methodClass(it.method)}`}>{methodShort(it.method)}</span>
                   <span className="runsetup-reqname">{it.name}</span>
-                  <button className="icon-btn tiny" disabled={i === 0} onClick={() => move(i, -1)} title="Move up">
+                  <button
+                    className="icon-btn tiny"
+                    disabled={i === 0}
+                    onClick={() => move(i, -1)}
+                    title="Move up"
+                  >
                     <ChevronUp size={13} />
                   </button>
-                  <button className="icon-btn tiny" disabled={i === items.length - 1} onClick={() => move(i, 1)} title="Move down">
+                  <button
+                    className="icon-btn tiny"
+                    disabled={i === items.length - 1}
+                    onClick={() => move(i, 1)}
+                    title="Move down"
+                  >
                     <ChevronDown size={13} />
                   </button>
                 </div>
@@ -177,9 +195,15 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
               <div className="runsetup-file">
                 <FileSpreadsheet size={15} />
                 <span className="runsetup-fname">{fileName}</span>
-                <span className="runsetup-rows">{rows.length} rows · {columns.length} columns</span>
-                <button className="link-btn" onClick={() => void pickFile()}>Change</button>
-                <button className="link-btn danger" onClick={clearData}>Remove</button>
+                <span className="runsetup-rows">
+                  {rows.length} rows · {columns.length} columns
+                </span>
+                <button className="link-btn" onClick={() => void pickFile()}>
+                  Change
+                </button>
+                <button className="link-btn danger" onClick={clearData}>
+                  Remove
+                </button>
               </div>
             ) : (
               <button className="secondary" onClick={() => void pickFile()}>
@@ -195,11 +219,19 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
               <div className="runsetup-preview">
                 <table>
                   <thead>
-                    <tr>{columns.map((c) => <th key={c}>{c}</th>)}</tr>
+                    <tr>
+                      {columns.map((c) => (
+                        <th key={c}>{c}</th>
+                      ))}
+                    </tr>
                   </thead>
                   <tbody>
                     {rows.slice(0, 3).map((row, i) => (
-                      <tr key={i}>{columns.map((c) => <td key={c}>{row[c] ?? ""}</td>)}</tr>
+                      <tr key={i}>
+                        {columns.map((c) => (
+                          <td key={c}>{row[c] ?? ""}</td>
+                        ))}
+                      </tr>
                     ))}
                   </tbody>
                 </table>
@@ -223,25 +255,44 @@ export function RunSetupModal({ title, requests, initial, onClose, onRun }: Prop
             </div>
             <div>
               <label className="runsetup-label">Delay between requests (ms)</label>
-              <input type="number" min={0} value={delayMs} onChange={(e) => setDelayMs(Number(e.target.value) || 0)} />
+              <input
+                type="number"
+                min={0}
+                value={delayMs}
+                onChange={(e) => setDelayMs(Number(e.target.value) || 0)}
+              />
             </div>
             <label className="runsetup-check">
-              <input type="checkbox" checked={stopOnFailure} onChange={(e) => setStopOnFailure(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={stopOnFailure}
+                onChange={(e) => setStopOnFailure(e.target.checked)}
+              />
               Stop run on first failure
             </label>
             <label className="runsetup-check">
-              <input type="checkbox" checked={keepVariables} onChange={(e) => setKeepVariables(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={keepVariables}
+                onChange={(e) => setKeepVariables(e.target.checked)}
+              />
               Keep variable values (persist captured variables)
             </label>
             <label className="runsetup-check">
-              <input type="checkbox" checked={saveResponses} onChange={(e) => setSaveResponses(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={saveResponses}
+                onChange={(e) => setSaveResponses(e.target.checked)}
+              />
               Save response bodies (for the report)
             </label>
           </section>
         </div>
 
         <footer>
-          <button className="secondary" onClick={onClose}>Cancel</button>
+          <button className="secondary" onClick={onClose}>
+            Cancel
+          </button>
           <button className="primary" onClick={run} disabled={selectedIds.length === 0}>
             <Play size={15} />
             Run {hasData ? `${effectiveIterations}×` : ""}

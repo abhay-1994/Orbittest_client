@@ -54,7 +54,8 @@ function importPostmanCollection(json) {
         auth.type = "apikey";
         auth.key = req.auth.apikey?.find?.((entry) => entry.key === "key")?.value || "";
         auth.value = req.auth.apikey?.find?.((entry) => entry.key === "value")?.value || "";
-        auth.addTo = req.auth.apikey?.find?.((entry) => entry.key === "in")?.value === "query" ? "query" : "header";
+        auth.addTo =
+          req.auth.apikey?.find?.((entry) => entry.key === "in")?.value === "query" ? "query" : "header";
       }
       requests.push(
         migrateRequest({
@@ -87,12 +88,19 @@ function importPostmanCollection(json) {
  *  an Orbittest environment. Returns null when the JSON isn't a Postman environment. */
 function environmentFromPostman(json) {
   if (!json || typeof json !== "object") return null;
-  const looksEnv = json._postman_variable_scope === "environment" || (Array.isArray(json.values) && typeof json.name === "string" && !json.item);
+  const looksEnv =
+    json._postman_variable_scope === "environment" ||
+    (Array.isArray(json.values) && typeof json.name === "string" && !json.item);
   if (!looksEnv || !Array.isArray(json.values)) return null;
   return {
     id: json.id || crypto.randomUUID(),
     name: json.name || "Imported environment",
-    variables: json.values.map((v) => ({ id: crypto.randomUUID(), key: v.key, value: String(v.value ?? ""), enabled: v.enabled !== false }))
+    variables: json.values.map((v) => ({
+      id: crypto.randomUUID(),
+      key: v.key,
+      value: String(v.value ?? ""),
+      enabled: v.enabled !== false
+    }))
   };
 }
 
@@ -135,7 +143,10 @@ function bodyObject(request) {
     case "form":
       return { mode: "urlencoded", urlencoded: headerArray(request.formRows) };
     case "graphql":
-      return { mode: "graphql", graphql: { query: request.graphql?.query || "", variables: request.graphql?.variables || "" } };
+      return {
+        mode: "graphql",
+        graphql: { query: request.graphql?.query || "", variables: request.graphql?.variables || "" }
+      };
     case "multipart":
       return {
         mode: "formdata",
@@ -143,8 +154,18 @@ function bodyObject(request) {
           .filter((row) => row.key)
           .map((row) =>
             row.kind === "file"
-              ? { key: row.key, type: "file", src: row.filePath || "", ...(row.enabled === false ? { disabled: true } : {}) }
-              : { key: row.key, value: row.value ?? "", type: "text", ...(row.enabled === false ? { disabled: true } : {}) }
+              ? {
+                  key: row.key,
+                  type: "file",
+                  src: row.filePath || "",
+                  ...(row.enabled === false ? { disabled: true } : {})
+                }
+              : {
+                  key: row.key,
+                  value: row.value ?? "",
+                  type: "text",
+                  ...(row.enabled === false ? { disabled: true } : {})
+                }
           )
       };
     default:
@@ -154,7 +175,8 @@ function bodyObject(request) {
 
 function authObject(auth) {
   if (!auth || auth.type === "none") return undefined;
-  if (auth.type === "bearer") return { type: "bearer", bearer: [{ key: "token", value: auth.token || "", type: "string" }] };
+  if (auth.type === "bearer")
+    return { type: "bearer", bearer: [{ key: "token", value: auth.token || "", type: "string" }] };
   if (auth.type === "basic")
     return {
       type: "basic",
@@ -179,8 +201,12 @@ function eventArray(request) {
   const events = [];
   const lines = (script) => String(script).split("\n");
   if (request.preRequestScript?.trim())
-    events.push({ listen: "prerequest", script: { type: "text/javascript", exec: lines(request.preRequestScript) } });
-  if (request.testScript?.trim()) events.push({ listen: "test", script: { type: "text/javascript", exec: lines(request.testScript) } });
+    events.push({
+      listen: "prerequest",
+      script: { type: "text/javascript", exec: lines(request.preRequestScript) }
+    });
+  if (request.testScript?.trim())
+    events.push({ listen: "test", script: { type: "text/javascript", exec: lines(request.testScript) } });
   return events;
 }
 
@@ -236,7 +262,11 @@ function collectionToV21(collection, makeId = () => crypto.randomUUID()) {
     },
     item: root,
     ...(collection.variables?.length
-      ? { variable: redactSecretRows(collection.variables).filter((row) => row.key).map((row) => ({ key: row.key, value: row.value ?? "" })) }
+      ? {
+          variable: redactSecretRows(collection.variables)
+            .filter((row) => row.key)
+            .map((row) => ({ key: row.key, value: row.value ?? "" }))
+        }
       : {})
   };
 }
@@ -259,7 +289,11 @@ function stableStringify(value) {
 }
 
 function safeFileName(name) {
-  return (name || "untitled").replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "-").toLowerCase().slice(0, 80);
+  return (name || "untitled")
+    .replace(/[\\/:*?"<>|]+/g, "-")
+    .replace(/\s+/g, "-")
+    .toLowerCase()
+    .slice(0, 80);
 }
 
 const GIT_README =
@@ -301,12 +335,18 @@ function buildGitTree(workspace) {
   for (const { collection, file } of collectionFileEntries(workspace)) {
     index.push({ name: collection.name, file });
     // Secret variable values are stripped before they ever reach disk/git.
-    files.push({ path: file, content: stableStringify({ ...collection, variables: redactSecretRows(collection.variables) }) });
+    files.push({
+      path: file,
+      content: stableStringify({ ...collection, variables: redactSecretRows(collection.variables) })
+    });
   }
   // Sort collection files by path so the on-disk order is deterministic regardless of input order.
   files.sort((a, b) => a.path.localeCompare(b.path));
 
-  const environments = (workspace.environments || []).map((env) => ({ ...env, variables: redactSecretRows(env.variables) }));
+  const environments = (workspace.environments || []).map((env) => ({
+    ...env,
+    variables: redactSecretRows(env.variables)
+  }));
   files.push({ path: "environments.json", content: stableStringify(environments) });
   files.push({ path: "globals.json", content: stableStringify(redactSecretRows(workspace.globals)) });
   files.push({

@@ -18,7 +18,11 @@ export function CommandPalette({ workspace, onPick, onClose }: Props) {
 
   const entries = useMemo<Entry[]>(() => {
     const all: Entry[] = workspace.collections.flatMap((collection) =>
-      collection.requests.map((request) => ({ collectionId: collection.id, collectionName: collection.name, request }))
+      collection.requests.map((request) => ({
+        collectionId: collection.id,
+        collectionName: collection.name,
+        request
+      }))
     );
     const needle = query.trim().toLowerCase();
     if (!needle) return all.slice(0, 12);
@@ -54,7 +58,10 @@ export function CommandPalette({ workspace, onPick, onClose }: Props) {
   }
 
   return (
-    <div className="modal-backdrop palette-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div
+      className="modal-backdrop palette-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
       <div className="palette">
         <label className="palette-input">
           <Search size={15} />
@@ -76,7 +83,9 @@ export function CommandPalette({ workspace, onPick, onClose }: Props) {
               onMouseEnter={() => setCursor(index)}
               onClick={() => onPick(entry.collectionId, entry.request)}
             >
-              <span className={`method-badge ${methodClass(entry.request.method)}`}>{methodShort(entry.request.method)}</span>
+              <span className={`method-badge ${methodClass(entry.request.method)}`}>
+                {methodShort(entry.request.method)}
+              </span>
               <span className="palette-name">{entry.request.name || "Untitled"}</span>
               <span className="palette-path">
                 {entry.collectionName}

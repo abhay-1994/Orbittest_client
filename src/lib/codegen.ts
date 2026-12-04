@@ -6,7 +6,9 @@ function dynamicValue(name: string): string | undefined {
   switch (name) {
     case "$randomUUID":
     case "$guid":
-      return typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : "00000000-0000-4000-8000-000000000000";
+      return typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : "00000000-0000-4000-8000-000000000000";
     case "$timestamp":
       return String(Math.floor(Date.now() / 1000));
     case "$isoTimestamp":
@@ -29,7 +31,13 @@ export function resolveVariables(value: string, environment: Environment | null 
   });
 }
 
-export type MultipartField = { key: string; kind: "text" | "file"; value?: string; fileName?: string; filePath?: string };
+export type MultipartField = {
+  key: string;
+  kind: "text" | "file";
+  value?: string;
+  fileName?: string;
+  filePath?: string;
+};
 
 export type Resolved = {
   method: string;
@@ -54,7 +62,8 @@ export function resolveRequest(request: ApiRequest, environment: Environment | n
     /* keep raw string */
   }
   for (const row of request.query || []) {
-    if (row.enabled !== false && row.key && url) url.searchParams.append(resolve(row.key), resolve(row.value));
+    if (row.enabled !== false && row.key && url)
+      url.searchParams.append(resolve(row.key), resolve(row.value));
   }
 
   const headers: Array<[string, string]> = [];
@@ -64,7 +73,11 @@ export function resolveRequest(request: ApiRequest, environment: Environment | n
 
   const auth = request.auth || { type: "none" };
   if (auth.type === "bearer" && auth.token) headers.push(["Authorization", `Bearer ${resolve(auth.token)}`]);
-  if (auth.type === "basic") headers.push(["Authorization", `Basic ${btoa(`${resolve(auth.username || "")}:${resolve(auth.password || "")}`)}`]);
+  if (auth.type === "basic")
+    headers.push([
+      "Authorization",
+      `Basic ${btoa(`${resolve(auth.username || "")}:${resolve(auth.password || "")}`)}`
+    ]);
   if (auth.type === "apikey" && auth.key) {
     if (auth.addTo === "query" && url) url.searchParams.append(resolve(auth.key), resolve(auth.value || ""));
     else headers.push([resolve(auth.key), resolve(auth.value || "")]);
@@ -79,7 +92,13 @@ export function resolveRequest(request: ApiRequest, environment: Environment | n
       multipart = [];
       for (const row of request.formData || []) {
         if (row.enabled === false || !row.key) continue;
-        if (row.kind === "file") multipart.push({ key: resolve(row.key), kind: "file", filePath: row.filePath, fileName: row.fileName });
+        if (row.kind === "file")
+          multipart.push({
+            key: resolve(row.key),
+            kind: "file",
+            filePath: row.filePath,
+            fileName: row.fileName
+          });
         else multipart.push({ key: resolve(row.key), kind: "text", value: resolve(row.value || "") });
       }
     }
@@ -124,7 +143,10 @@ export function toCurl(request: ApiRequest, environment: Environment | null): st
   for (const [key, value] of headers) lines.push(`  -H ${shellQuote(`${key}: ${value}`)}`);
   if (multipart) {
     for (const field of multipart) {
-      const part = field.kind === "file" ? `${field.key}=@${field.filePath || "/path/to/file"}` : `${field.key}=${field.value || ""}`;
+      const part =
+        field.kind === "file"
+          ? `${field.key}=@${field.filePath || "/path/to/file"}`
+          : `${field.key}=${field.value || ""}`;
       lines.push(`  -F ${shellQuote(part)}`);
     }
   } else if (body !== null) {
@@ -144,7 +166,10 @@ export function toFetch(request: ApiRequest, environment: Environment | null): s
   if (multipart) {
     const fd = ["const form = new FormData();"];
     for (const field of multipart) {
-      if (field.kind === "file") fd.push(`form.append(${JSON.stringify(field.key)}, fileInput.files[0]); // ${field.fileName || field.filePath || "attach your file"}`);
+      if (field.kind === "file")
+        fd.push(
+          `form.append(${JSON.stringify(field.key)}, fileInput.files[0]); // ${field.fileName || field.filePath || "attach your file"}`
+        );
       else fd.push(`form.append(${JSON.stringify(field.key)}, ${JSON.stringify(field.value || "")});`);
     }
     preamble = `${fd.join("\n")}\n\n`;
@@ -159,14 +184,27 @@ export function toAxios(request: ApiRequest, environment: Environment | null): s
   const { method, url, headers, body, isJson, multipart } = resolveRequest(request, environment);
   const head = [`import axios from "axios";`, ``];
   if (multipart) {
-    head.push(`import FormData from "form-data";`, `import fs from "node:fs";`, ``, `const form = new FormData();`);
+    head.push(
+      `import FormData from "form-data";`,
+      `import fs from "node:fs";`,
+      ``,
+      `const form = new FormData();`
+    );
     for (const field of multipart) {
-      if (field.kind === "file") head.push(`form.append(${JSON.stringify(field.key)}, fs.createReadStream(${JSON.stringify(field.filePath || "/path/to/file")}));`);
+      if (field.kind === "file")
+        head.push(
+          `form.append(${JSON.stringify(field.key)}, fs.createReadStream(${JSON.stringify(field.filePath || "/path/to/file")}));`
+        );
       else head.push(`form.append(${JSON.stringify(field.key)}, ${JSON.stringify(field.value || "")});`);
     }
     head.push(``);
   }
-  const lines = [...head, `const response = await axios({`, `  method: ${JSON.stringify(method.toLowerCase())},`, `  url: ${JSON.stringify(url)},`];
+  const lines = [
+    ...head,
+    `const response = await axios({`,
+    `  method: ${JSON.stringify(method.toLowerCase())},`,
+    `  url: ${JSON.stringify(url)},`
+  ];
   if (headers.length) {
     const headerLines = headers.map(([key, value]) => `    ${JSON.stringify(key)}: ${JSON.stringify(value)}`);
     lines.push(`  headers: {\n${headerLines.join(",\n")}\n  },`);
@@ -182,7 +220,9 @@ export function toPython(request: ApiRequest, environment: Environment | null): 
   const lines = [`import requests`, ``];
   const args: string[] = [JSON.stringify(url)];
   if (headers.length) {
-    const headerLines = headers.map(([key, value]) => `    ${JSON.stringify(key)}: ${JSON.stringify(value)},`);
+    const headerLines = headers.map(
+      ([key, value]) => `    ${JSON.stringify(key)}: ${JSON.stringify(value)},`
+    );
     lines.push(`headers = {`, ...headerLines, `}`, ``);
     args.push("headers=headers");
   }
@@ -190,11 +230,24 @@ export function toPython(request: ApiRequest, environment: Environment | null): 
     const texts = multipart.filter((field) => field.kind === "text");
     const files = multipart.filter((field) => field.kind === "file");
     if (texts.length) {
-      lines.push(`data = {`, ...texts.map((field) => `    ${JSON.stringify(field.key)}: ${JSON.stringify(field.value || "")},`), `}`, ``);
+      lines.push(
+        `data = {`,
+        ...texts.map((field) => `    ${JSON.stringify(field.key)}: ${JSON.stringify(field.value || "")},`),
+        `}`,
+        ``
+      );
       args.push("data=data");
     }
     if (files.length) {
-      lines.push(`files = {`, ...files.map((field) => `    ${JSON.stringify(field.key)}: open(${JSON.stringify(field.filePath || "/path/to/file")}, "rb"),`), `}`, ``);
+      lines.push(
+        `files = {`,
+        ...files.map(
+          (field) =>
+            `    ${JSON.stringify(field.key)}: open(${JSON.stringify(field.filePath || "/path/to/file")}, "rb"),`
+        ),
+        `}`,
+        ``
+      );
       args.push("files=files");
     }
   } else if (body !== null) {
@@ -206,7 +259,11 @@ export function toPython(request: ApiRequest, environment: Environment | null): 
       args.push("data=payload");
     }
   }
-  lines.push(`response = requests.${method.toLowerCase()}(${args.join(", ")})`, `print(response.status_code)`, `print(response.json())`);
+  lines.push(
+    `response = requests.${method.toLowerCase()}(${args.join(", ")})`,
+    `print(response.status_code)`,
+    `print(response.json())`
+  );
   return lines.join("\n");
 }
 

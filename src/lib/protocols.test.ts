@@ -3,14 +3,27 @@ import { detectGraphQL, isSse, parseSse } from "./protocols";
 
 describe("detectGraphQL", () => {
   it("detects a named mutation from a JSON body", () => {
-    const info = detectGraphQL("POST", "https://h/graphql", { "content-type": "application/json" }, JSON.stringify({ query: "mutation CreateUser($n:String){createUser(name:$n){id}}", operationName: "CreateUser" }));
+    const info = detectGraphQL(
+      "POST",
+      "https://h/graphql",
+      { "content-type": "application/json" },
+      JSON.stringify({
+        query: "mutation CreateUser($n:String){createUser(name:$n){id}}",
+        operationName: "CreateUser"
+      })
+    );
     expect(info.isGraphQL).toBe(true);
     expect(info.operationType).toBe("mutation");
     expect(info.operationName).toBe("CreateUser");
   });
 
   it("infers operation type from the query when operationName is absent", () => {
-    const info = detectGraphQL("POST", "https://h/api", {}, JSON.stringify({ query: "query Me { me { id } }" }));
+    const info = detectGraphQL(
+      "POST",
+      "https://h/api",
+      {},
+      JSON.stringify({ query: "query Me { me { id } }" })
+    );
     expect(info.isGraphQL).toBe(true);
     expect(info.operationType).toBe("query");
     expect(info.operationName).toBe("Me");
@@ -22,7 +35,12 @@ describe("detectGraphQL", () => {
   });
 
   it("handles batched operations (array body)", () => {
-    const info = detectGraphQL("POST", "https://h/graphql", {}, JSON.stringify([{ query: "query A { a }" }, { query: "query B { b }" }]));
+    const info = detectGraphQL(
+      "POST",
+      "https://h/graphql",
+      {},
+      JSON.stringify([{ query: "query A { a }" }, { query: "query B { b }" }])
+    );
     expect(info.isGraphQL).toBe(true);
     expect(info.operationName).toBe("A");
   });

@@ -333,7 +333,15 @@ export type SurgeRunConfig = {
   rampSec?: number;
 };
 
-export type SurgeLatency = { p50: number; p90: number; p95: number; p99: number; min: number; max: number; avg: number };
+export type SurgeLatency = {
+  p50: number;
+  p90: number;
+  p95: number;
+  p99: number;
+  min: number;
+  max: number;
+  avg: number;
+};
 /** Fixed-bucket latency distribution (see electron/lib/histogram.cjs) — `buckets[i]` counts samples
  *  under `edges[i]` ms (and above `edges[i-1]`); the final bucket counts everything past the last edge. */
 export type SurgeLatencyHistogram = { edges: number[]; buckets: number[] };
@@ -401,7 +409,9 @@ export type SurgeRunSummary = {
 /** `otc` re-opens in Orbittest; `html` is a standalone document for people; `json` is for tooling. */
 export type SurgeReportFormat = "otc" | "html" | "json";
 
-export type SurgeStartResult ={ ok: true; runId: string; config: SurgeRunConfig; warning?: string } | { ok: false; error: string; warning?: string };
+export type SurgeStartResult =
+  | { ok: true; runId: string; config: SurgeRunConfig; warning?: string }
+  | { ok: false; error: string; warning?: string };
 
 /** Decryption CA trust state surfaced to the renderer (never the private key). */
 export type BeaconCaStatus = {
@@ -434,7 +444,14 @@ export type BeaconWsMessage = {
   text: string;
 };
 
-export type BeaconCounters = { http: number; tunnels: number; decrypted: number; bytesIn: number; bytesOut: number; startedAt: number };
+export type BeaconCounters = {
+  http: number;
+  tunnels: number;
+  decrypted: number;
+  bytesIn: number;
+  bytesOut: number;
+  startedAt: number;
+};
 
 /** Session-wide aggregates that survive ring-buffer eviction (true totals for the whole session). */
 export type BeaconLifetime = {
@@ -482,7 +499,14 @@ export type BeaconState = {
   systemProxy?: BeaconSystemProxy;
 };
 
-export type BeaconCaResult = { ok: boolean; error?: string; canceled?: boolean; unsupported?: boolean; path?: string; thumbprint?: string };
+export type BeaconCaResult = {
+  ok: boolean;
+  error?: string;
+  canceled?: boolean;
+  unsupported?: boolean;
+  path?: string;
+  thumbprint?: string;
+};
 
 export type BeaconList = BeaconState & { rows: BeaconRow[] };
 
@@ -643,9 +667,7 @@ export type GitCallConfig = Partial<GitConfig> & { message?: string };
 /** Where a variable comes from. Resolution precedence: local > environment > collection > global. */
 export type VariableScope = "global" | "collection" | "environment" | "local";
 
-export type SendResult =
-  | { ok: true; item: HistoryItem }
-  | { ok: false; error: string; item?: HistoryItem };
+export type SendResult = { ok: true; item: HistoryItem } | { ok: false; error: string; item?: HistoryItem };
 
 export type WorkspaceInfo = {
   file: string;
@@ -731,7 +753,12 @@ export type WorkspaceSwitchResult =
   | { ok: true; workspace: Workspace; file: string; recent: string[] }
   | { ok: false; error?: string; canceled?: boolean };
 
-export type UpdateRelease = { version?: string; releaseName?: string; releaseDate?: string; releaseNotes?: string };
+export type UpdateRelease = {
+  version?: string;
+  releaseName?: string;
+  releaseDate?: string;
+  releaseNotes?: string;
+};
 
 export type UpdateStatus =
   | { state: "checking" }
@@ -817,13 +844,34 @@ declare global {
         caInstall: () => Promise<BeaconCaResult>;
         caRemove: () => Promise<BeaconCaResult>;
         caExport: () => Promise<BeaconCaResult>;
-        exportHar: () => Promise<{ ok: boolean; error?: string; canceled?: boolean; path?: string; count?: number }>;
-        saveSession: (redact: boolean) => Promise<{ ok: boolean; error?: string; canceled?: boolean; path?: string; count?: number; redacted?: boolean }>;
-        openSession: () => Promise<{ ok: boolean; error?: string; canceled?: boolean; session?: BeaconSession }>;
+        exportHar: () => Promise<{
+          ok: boolean;
+          error?: string;
+          canceled?: boolean;
+          path?: string;
+          count?: number;
+        }>;
+        saveSession: (redact: boolean) => Promise<{
+          ok: boolean;
+          error?: string;
+          canceled?: boolean;
+          path?: string;
+          count?: number;
+          redacted?: boolean;
+        }>;
+        openSession: () => Promise<{
+          ok: boolean;
+          error?: string;
+          canceled?: boolean;
+          session?: BeaconSession;
+        }>;
         loadSession: (session: BeaconSession) => Promise<{ ok: boolean; error?: string; count?: number }>;
         setBreakpoints: (on: boolean) => Promise<BeaconState>;
         setBreakpointRules: (rules: BeaconBreakpointRule[]) => Promise<BeaconState>;
-        resolveBreakpoint: (id: string, decision: BeaconBreakpointDecision) => Promise<{ ok: boolean; error?: string }>;
+        resolveBreakpoint: (
+          id: string,
+          decision: BeaconBreakpointDecision
+        ) => Promise<{ ok: boolean; error?: string }>;
         pendingBreakpoints: () => Promise<BeaconBreakpointEvent[]>;
         setChaos: (on: boolean) => Promise<BeaconState>;
         setChaosRules: (rules: ChaosRule[]) => Promise<BeaconState>;
@@ -843,11 +891,21 @@ declare global {
           format: SurgeReportFormat;
         }) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
         /** Reads a `.otc` file's raw text — parsing lives in src/lib/surge-report.ts, not the main process. */
-        pickReport: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; fileName?: string; content?: string; error?: string }>;
-        importRuns: (payload: {
-          runs: SurgeRunSummary[];
-          source?: string;
-        }) => Promise<{ ok: boolean; added?: number; skipped?: number; runs?: SurgeRunSummary[]; error?: string }>;
+        pickReport: () => Promise<{
+          ok: boolean;
+          canceled?: boolean;
+          path?: string;
+          fileName?: string;
+          content?: string;
+          error?: string;
+        }>;
+        importRuns: (payload: { runs: SurgeRunSummary[]; source?: string }) => Promise<{
+          ok: boolean;
+          added?: number;
+          skipped?: number;
+          runs?: SurgeRunSummary[];
+          error?: string;
+        }>;
         onProgress: (callback: (snapshot: SurgeSnapshot) => void) => () => void;
       };
       pulsar: {
@@ -866,11 +924,26 @@ declare global {
           name?: string;
           variables: KeyValueRow[];
         }) => Promise<{ ok: boolean; path?: string; count?: number; error?: string; canceled?: boolean }>;
-        exportCollection: (collectionId: string) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
+        exportCollection: (
+          collectionId: string
+        ) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
         exportGit: () => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
-        importCollection: () => Promise<{ ok: boolean; workspace?: Workspace; error?: string; canceled?: boolean; count?: number }>;
-        importCollectionUrl: (url: string) => Promise<{ ok: boolean; workspace?: Workspace; error?: string; count?: number }>;
-        importCollectionGit: (opts: { url: string; branch?: string; token?: string; useStoredToken?: boolean }) => Promise<{
+        importCollection: () => Promise<{
+          ok: boolean;
+          workspace?: Workspace;
+          error?: string;
+          canceled?: boolean;
+          count?: number;
+        }>;
+        importCollectionUrl: (
+          url: string
+        ) => Promise<{ ok: boolean; workspace?: Workspace; error?: string; count?: number }>;
+        importCollectionGit: (opts: {
+          url: string;
+          branch?: string;
+          token?: string;
+          useStoredToken?: boolean;
+        }) => Promise<{
           ok: boolean;
           workspace?: Workspace;
           error?: string;
@@ -886,7 +959,14 @@ declare global {
           content: string;
           encoding: "utf8" | "base64";
         }) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
-        pickDataFile: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; fileName?: string; content?: string; error?: string }>;
+        pickDataFile: () => Promise<{
+          ok: boolean;
+          canceled?: boolean;
+          path?: string;
+          fileName?: string;
+          content?: string;
+          error?: string;
+        }>;
         readDataFile: (file: string) => Promise<{ ok: boolean; content?: string; error?: string }>;
       };
       git: {
@@ -898,7 +978,11 @@ declare global {
         commit: (config: GitCallConfig) => Promise<GitCommitResult>;
         push: (config: GitCallConfig) => Promise<GitPushResult>;
         commitAndPush: (config: GitCallConfig) => Promise<GitPushResult>;
-        commitAndPushCollection: (config: GitCallConfig, collectionId: string, includeShared: boolean) => Promise<GitPushResult>;
+        commitAndPushCollection: (
+          config: GitCallConfig,
+          collectionId: string,
+          includeShared: boolean
+        ) => Promise<GitPushResult>;
         history: (config: GitCallConfig) => Promise<GitHistory>;
         diffFile: (config: GitCallConfig, filepath: string) => Promise<GitDiff>;
         setToken: (token: string) => Promise<{ ok: boolean }>;
@@ -928,12 +1012,19 @@ declare global {
       };
       terminal: {
         shells: () => Promise<TerminalShellsInfo>;
-        create: (options?: { shellId?: string; cwd?: string; cols?: number; rows?: number }) => Promise<TerminalCreateResult>;
+        create: (options?: {
+          shellId?: string;
+          cwd?: string;
+          cols?: number;
+          rows?: number;
+        }) => Promise<TerminalCreateResult>;
         /** Fire-and-forget keystroke path (ipcRenderer.send, not invoke). */
         input: (id: string, data: string) => void;
         resize: (id: string, cols: number, rows: number) => Promise<{ ok: boolean }>;
         kill: (id: string) => Promise<{ ok: boolean }>;
-        buffer: (id: string) => Promise<{ ok: boolean; data?: string; session?: TerminalSessionInfo; error?: string }>;
+        buffer: (
+          id: string
+        ) => Promise<{ ok: boolean; data?: string; session?: TerminalSessionInfo; error?: string }>;
         list: () => Promise<{ ok: boolean; sessions: TerminalSessionInfo[] }>;
         onData: (callback: (payload: { id: string; data: string }) => void) => () => void;
         onExit: (callback: (payload: { id: string; exitCode: number | null }) => void) => () => void;
@@ -947,8 +1038,16 @@ declare global {
         meta: (requestId: string) => Promise<OAuth2Meta>;
         setSecret: (requestId: string, secret: string) => Promise<OAuth2Meta>;
         clearToken: (requestId: string) => Promise<OAuth2Meta>;
-        authorize: (requestId: string, config: OAuth2Config, environment: Environment | null) => Promise<OAuth2Result>;
-        fetchToken: (requestId: string, config: OAuth2Config, environment: Environment | null) => Promise<OAuth2Result>;
+        authorize: (
+          requestId: string,
+          config: OAuth2Config,
+          environment: Environment | null
+        ) => Promise<OAuth2Result>;
+        fetchToken: (
+          requestId: string,
+          config: OAuth2Config,
+          environment: Environment | null
+        ) => Promise<OAuth2Result>;
       };
     };
   }

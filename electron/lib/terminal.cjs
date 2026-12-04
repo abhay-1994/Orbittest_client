@@ -75,7 +75,12 @@ function detectShells() {
     const systemRoot = process.env.SystemRoot || "C:\\Windows";
     const sys32 = path.join(systemRoot, "System32");
     const programFiles = process.env.ProgramFiles || "C:\\Program Files";
-    pushIfExists(list, { id: "pwsh", label: "PowerShell 7", path: path.join(programFiles, "PowerShell", "7", "pwsh.exe"), args: [] });
+    pushIfExists(list, {
+      id: "pwsh",
+      label: "PowerShell 7",
+      path: path.join(programFiles, "PowerShell", "7", "pwsh.exe"),
+      args: []
+    });
     pushIfExists(list, {
       id: "powershell",
       label: "Windows PowerShell",
@@ -90,19 +95,26 @@ function detectShells() {
     ];
     for (const base of gitBases) {
       if (!base || list.some((item) => item.id === "git-bash")) continue;
-      pushIfExists(list, { id: "git-bash", label: "Git Bash", path: path.join(base, "Git", "bin", "bash.exe"), args: ["--login", "-i"] });
+      pushIfExists(list, {
+        id: "git-bash",
+        label: "Git Bash",
+        path: path.join(base, "Git", "bin", "bash.exe"),
+        args: ["--login", "-i"]
+      });
     }
     pushIfExists(list, { id: "wsl", label: "WSL", path: path.join(sys32, "wsl.exe"), args: [] });
   } else {
     // Login shells so the user's real PATH (nvm, homebrew, ~/.local/bin — where CLIs like
     // claude live) is loaded, same as a standalone terminal app would.
     const userShell = process.env.SHELL;
-    if (userShell) pushIfExists(list, { id: "default", label: path.basename(userShell), path: userShell, args: ["-l"] });
+    if (userShell)
+      pushIfExists(list, { id: "default", label: path.basename(userShell), path: userShell, args: ["-l"] });
     for (const [id, file] of [
       ["zsh", "/bin/zsh"],
       ["bash", "/bin/bash"]
     ]) {
-      if (!list.some((item) => item.path === file)) pushIfExists(list, { id, label: id, path: file, args: ["-l"] });
+      if (!list.some((item) => item.path === file))
+        pushIfExists(list, { id, label: id, path: file, args: ["-l"] });
     }
   }
   return list;
@@ -174,7 +186,8 @@ function create(options = {}) {
     const detail = ptyLoadError && ptyLoadError.message ? `: ${ptyLoadError.message}` : "";
     return { ok: false, error: `Terminal engine failed to load${detail}` };
   }
-  if (sessions.size >= MAX_SESSIONS) return { ok: false, error: `Terminal limit reached (${MAX_SESSIONS} sessions).` };
+  if (sessions.size >= MAX_SESSIONS)
+    return { ok: false, error: `Terminal limit reached (${MAX_SESSIONS} sessions).` };
   const available = detectShells();
   if (!available.length) return { ok: false, error: "No shell was found on this system." };
   const shell = available.find((item) => item.id === options.shellId) || available[0];
@@ -189,7 +202,12 @@ function create(options = {}) {
   const cols = clampInt(options.cols, MIN_COLS, MAX_COLS, 80);
   const rows = clampInt(options.rows, MIN_ROWS, MAX_ROWS, 24);
 
-  const env = { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "Orbittest_Client" };
+  const env = {
+    ...process.env,
+    TERM: "xterm-256color",
+    COLORTERM: "truecolor",
+    TERM_PROGRAM: "Orbittest_Client"
+  };
   delete env.ELECTRON_RUN_AS_NODE;
 
   let proc;

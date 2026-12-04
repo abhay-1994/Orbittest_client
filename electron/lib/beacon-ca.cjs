@@ -231,7 +231,12 @@ async function isInstalled() {
 
 /** Add the CA to the per-user Root store (generates it first if needed). */
 async function install() {
-  if (!isWindows()) return { ok: false, error: "Certificate install is only automated on Windows for now.", unsupported: true };
+  if (!isWindows())
+    return {
+      ok: false,
+      error: "Certificate install is only automated on Windows for now.",
+      unsupported: true
+    };
   ensureCA();
   const tmp = path.join(os.tmpdir(), `orbit-beacon-ca-${Date.now()}.crt`);
   try {

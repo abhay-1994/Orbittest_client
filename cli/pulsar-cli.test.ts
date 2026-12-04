@@ -19,7 +19,9 @@ function makeWorkspace(url: string) {
     version: 3,
     activeEnvironmentId: "env-1",
     globals: [],
-    environments: [{ id: "env-1", name: "Local", variables: [{ id: "v", key: "base", value: url, enabled: true }] }],
+    environments: [
+      { id: "env-1", name: "Local", variables: [{ id: "v", key: "base", value: url, enabled: true }] }
+    ],
     collections: [
       {
         id: "c1",
@@ -83,7 +85,11 @@ describe("runPulsarCli", () => {
   });
 
   it("runs the monitor against a live server and appends a passing run to the NDJSON store", async () => {
-    const { run, storeDir: used } = await runPulsarCli({ workspacePath: workspaceFile, pulsarId: "pulsar-test", storeDir });
+    const { run, storeDir: used } = await runPulsarCli({
+      workspacePath: workspaceFile,
+      pulsarId: "pulsar-test",
+      storeDir
+    });
     expect(run.ok).toBe(true);
     expect(run.requests).toBe(1);
     expect(run.statuses).toEqual([200]);
@@ -105,7 +111,9 @@ describe("runPulsarCli", () => {
   });
 
   it("throws for an unknown monitor", async () => {
-    await expect(runPulsarCli({ workspacePath: workspaceFile, pulsarId: "nope", storeDir })).rejects.toThrow(/not found/i);
+    await expect(runPulsarCli({ workspacePath: workspaceFile, pulsarId: "nope", storeDir })).rejects.toThrow(
+      /not found/i
+    );
   });
 });
 

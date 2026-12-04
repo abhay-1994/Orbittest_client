@@ -158,7 +158,10 @@ export function statusClassOf(row: Pick<BeaconRow, "status" | "error">): StatusC
  * Numeric ids, UUIDs and long hashes become :id / :uuid / :hash. Query/hash are dropped.
  */
 export function normalizePath(path: string): string {
-  const clean = String(path || "/").split("?")[0].split("#")[0] || "/";
+  const clean =
+    String(path || "/")
+      .split("?")[0]
+      .split("#")[0] || "/";
   const parts = clean.split("/").map((seg) => {
     if (!seg) return seg;
     if (/^\d+$/.test(seg)) return ":id";
@@ -175,16 +178,61 @@ export function normalizePath(path: string): string {
 // (not co.uk). This is a pragmatic heuristic, not the full Public Suffix List — good enough to
 // cluster a site's subdomains for the scope picker, and it degrades to "last two labels" safely.
 const MULTI_TLD = new Set([
-  "co.uk", "org.uk", "gov.uk", "ac.uk", "me.uk", "ltd.uk", "plc.uk",
-  "com.au", "net.au", "org.au", "edu.au", "gov.au", "id.au",
-  "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp",
-  "co.in", "net.in", "org.in", "gen.in", "firm.in",
-  "com.br", "net.br", "org.br", "gov.br",
-  "co.nz", "net.nz", "org.nz", "govt.nz",
-  "com.cn", "net.cn", "org.cn", "gov.cn",
-  "co.za", "org.za", "com.sg", "com.hk", "com.tw", "com.mx", "com.tr",
-  "co.kr", "co.id", "com.my", "com.ph", "com.ar", "com.co", "co.th",
-  "com.sa", "com.ua", "com.pk", "com.ng", "com.pl", "com.vn"
+  "co.uk",
+  "org.uk",
+  "gov.uk",
+  "ac.uk",
+  "me.uk",
+  "ltd.uk",
+  "plc.uk",
+  "com.au",
+  "net.au",
+  "org.au",
+  "edu.au",
+  "gov.au",
+  "id.au",
+  "co.jp",
+  "or.jp",
+  "ne.jp",
+  "ac.jp",
+  "go.jp",
+  "co.in",
+  "net.in",
+  "org.in",
+  "gen.in",
+  "firm.in",
+  "com.br",
+  "net.br",
+  "org.br",
+  "gov.br",
+  "co.nz",
+  "net.nz",
+  "org.nz",
+  "govt.nz",
+  "com.cn",
+  "net.cn",
+  "org.cn",
+  "gov.cn",
+  "co.za",
+  "org.za",
+  "com.sg",
+  "com.hk",
+  "com.tw",
+  "com.mx",
+  "com.tr",
+  "co.kr",
+  "co.id",
+  "com.my",
+  "com.ph",
+  "com.ar",
+  "com.co",
+  "co.th",
+  "com.sa",
+  "com.ua",
+  "com.pk",
+  "com.ng",
+  "com.pl",
+  "com.vn"
 ]);
 
 /**
@@ -193,7 +241,10 @@ const MULTI_TLD = new Set([
  * hosts (localhost) are returned unchanged. Port suffixes are stripped.
  */
 export function registrableDomain(host: string): string {
-  const h = String(host || "").trim().toLowerCase().replace(/:\d+$/, "");
+  const h = String(host || "")
+    .trim()
+    .toLowerCase()
+    .replace(/:\d+$/, "");
   if (!h) return "";
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":")) return h; // IPv4 / IPv6
   const labels = h.split(".").filter(Boolean);
@@ -230,7 +281,12 @@ export function entityGroups(rows: BeaconRow[], mode: "domain" | "host"): Entity
   }
   const out: EntityGroup[] = [];
   for (const [key, agg] of map) {
-    out.push({ key, count: agg.count, errors: agg.errors, errorRate: agg.count ? agg.errors / agg.count : 0 });
+    out.push({
+      key,
+      count: agg.count,
+      errors: agg.errors,
+      errorRate: agg.count ? agg.errors / agg.count : 0
+    });
   }
   out.sort((a, b) => b.count - a.count);
   return out;
@@ -272,7 +328,12 @@ function buildHistogram(durations: number[]): HistogramBin[] {
   return bins;
 }
 
-function buildSeries(txns: BeaconRow[], firstTs: number, lastTs: number, targetBuckets: number): { series: TimeBucket[]; bucketMs: number } {
+function buildSeries(
+  txns: BeaconRow[],
+  firstTs: number,
+  lastTs: number,
+  targetBuckets: number
+): { series: TimeBucket[]; bucketMs: number } {
   const span = Math.max(0, lastTs - firstTs);
   // At least a 1s bucket; spread the requested number of buckets across the captured span.
   const bucketMs = Math.max(1000, Math.ceil((span || 1) / Math.max(1, targetBuckets)));
@@ -305,7 +366,18 @@ function buildSeries(txns: BeaconRow[], firstTs: number, lastTs: number, targetB
 }
 
 function buildEndpoints(txns: BeaconRow[]): EndpointStat[] {
-  const map = new Map<string, { method: string; host: string; path: string; durs: number[]; errors: number; bytes: number; lastTs: number }>();
+  const map = new Map<
+    string,
+    {
+      method: string;
+      host: string;
+      path: string;
+      durs: number[];
+      errors: number;
+      bytes: number;
+      lastTs: number;
+    }
+  >();
   for (const row of txns) {
     const path = normalizePath(row.path);
     const key = `${row.method} ${row.host}${path}`;
@@ -478,7 +550,16 @@ export function recentFailures(rows: BeaconRow[], n = 8): BeaconRow[] {
 
 // ---------- content-type breakdown ----------
 
-export type ContentFamily = "JSON" | "HTML" | "JavaScript" | "CSS" | "Image" | "Font" | "XML" | "Text" | "Other";
+export type ContentFamily =
+  | "JSON"
+  | "HTML"
+  | "JavaScript"
+  | "CSS"
+  | "Image"
+  | "Font"
+  | "XML"
+  | "Text"
+  | "Other";
 
 export interface ContentTypeDatum {
   family: ContentFamily;
@@ -514,7 +595,9 @@ export function contentTypeBreakdown(rows: BeaconRow[]): ContentTypeDatum[] {
     agg.count++;
     agg.bytes += r.resBytes || 0;
   }
-  return [...map.entries()].map(([family, agg]) => ({ family, ...agg })).sort((a, b) => b.bytes - a.bytes || b.count - a.count);
+  return [...map.entries()]
+    .map(([family, agg]) => ({ family, ...agg }))
+    .sort((a, b) => b.bytes - a.bytes || b.count - a.count);
 }
 
 // ---------- heaviest responses ----------
@@ -552,7 +635,17 @@ export function groupedErrors(rows: BeaconRow[], n = 10): ErrorGroup[] {
     const key = `${r.method} ${r.host}${path} ${label}`;
     let g = map.get(key);
     if (!g) {
-      g = { key, method: r.method, host: r.host, path, status: r.status, label, count: 0, lastTs: 0, sampleId: r.id };
+      g = {
+        key,
+        method: r.method,
+        host: r.host,
+        path,
+        status: r.status,
+        label,
+        count: 0,
+        lastTs: 0,
+        sampleId: r.id
+      };
       map.set(key, g);
     }
     g.count++;
@@ -569,12 +662,38 @@ export function groupedErrors(rows: BeaconRow[], n = 10): ErrorGroup[] {
 // A small built-in list of well-known tracker / ad / analytics domains. Heuristic, not exhaustive,
 // but enough to surface "how much of this traffic is third-party telemetry".
 const TRACKER_DOMAINS = new Set([
-  "google-analytics.com", "googletagmanager.com", "doubleclick.net", "googlesyndication.com",
-  "googleadservices.com", "google.com", "facebook.com", "facebook.net", "fbcdn.net",
-  "segment.com", "segment.io", "mixpanel.com", "amplitude.com", "hotjar.com", "fullstory.com",
-  "sentry.io", "bugsnag.com", "datadoghq.com", "newrelic.com", "nr-data.net", "intercom.io",
-  "branch.io", "adjust.com", "appsflyer.com", "criteo.com", "scorecardresearch.com",
-  "quantserve.com", "adsrvr.org", "taboola.com", "outbrain.com", "clarity.ms", "snowplowanalytics.com"
+  "google-analytics.com",
+  "googletagmanager.com",
+  "doubleclick.net",
+  "googlesyndication.com",
+  "googleadservices.com",
+  "google.com",
+  "facebook.com",
+  "facebook.net",
+  "fbcdn.net",
+  "segment.com",
+  "segment.io",
+  "mixpanel.com",
+  "amplitude.com",
+  "hotjar.com",
+  "fullstory.com",
+  "sentry.io",
+  "bugsnag.com",
+  "datadoghq.com",
+  "newrelic.com",
+  "nr-data.net",
+  "intercom.io",
+  "branch.io",
+  "adjust.com",
+  "appsflyer.com",
+  "criteo.com",
+  "scorecardresearch.com",
+  "quantserve.com",
+  "adsrvr.org",
+  "taboola.com",
+  "outbrain.com",
+  "clarity.ms",
+  "snowplowanalytics.com"
 ]);
 
 export type HostCategory = "tracker" | "first" | "other";
@@ -660,7 +779,14 @@ export function compressionAudit(rows: BeaconRow[], minBytes = 30 * 1024): Compr
   let uncompressedBytes = 0;
   for (const r of rows) {
     if (r.tunnel || !r.ok) continue;
-    const finding: AuditFinding = { id: r.id, method: r.method, host: r.host, path: normalizePath(r.path), bytes: r.resBytes || 0, mime: r.mime };
+    const finding: AuditFinding = {
+      id: r.id,
+      method: r.method,
+      host: r.host,
+      path: normalizePath(r.path),
+      bytes: r.resBytes || 0,
+      mime: r.mime
+    };
     if ((r.resBytes || 0) >= minBytes && TEXTUAL.test(r.mime) && !r.resEncoded) {
       uncompressed.push(finding);
       uncompressedBytes += r.resBytes || 0;
@@ -695,7 +821,9 @@ export function secretFindings(rows: BeaconRow[], n = 8): SecretReport {
     for (const label of r.secrets) labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
   }
   affected.sort((a, b) => b.ts - a.ts);
-  const groups = [...labelCounts.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count);
+  const groups = [...labelCounts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count);
   return { groups, affected: affected.slice(0, n), affectedCount: affected.length };
 }
 

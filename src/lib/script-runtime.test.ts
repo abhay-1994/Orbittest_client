@@ -35,12 +35,21 @@ describe("executeScript (pure runtime)", () => {
   });
 
   it("reads base variables through ot.env.get", () => {
-    const out = executeScript({ mode: "pre", script: `ot.setVar("copy", ot.env.get("host"));`, baseVars: { host: "x" } });
+    const out = executeScript({
+      mode: "pre",
+      script: `ot.setVar("copy", ot.env.get("host"));`,
+      baseVars: { host: "x" }
+    });
     expect(out.writes.local.copy).toBe("x");
   });
 
   it("records a failing assertion as a result (not an empty list)", () => {
-    const out = executeScript({ mode: "test", script: `ot.test("is 201", () => ot.expect(ot.response.status).toBe(201));`, baseVars: {}, response });
+    const out = executeScript({
+      mode: "test",
+      script: `ot.test("is 201", () => ot.expect(ot.response.status).toBe(201));`,
+      baseVars: {},
+      response
+    });
     expect(out.results).toHaveLength(1);
     expect(out.results[0].passed).toBe(false);
     expect(out.results[0].error).toContain("to be 201");

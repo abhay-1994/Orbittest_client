@@ -37,7 +37,9 @@ function row(over: Partial<BeaconRow> = {}): BeaconRow {
 }
 
 function statValue(container: HTMLElement, label: string): string | undefined {
-  const card = Array.from(container.querySelectorAll<HTMLElement>(".bd-stat")).find((c) => c.textContent?.includes(label));
+  const card = Array.from(container.querySelectorAll<HTMLElement>(".bd-stat")).find((c) =>
+    c.textContent?.includes(label)
+  );
   return card?.querySelector<HTMLElement>(".bd-stat-value")?.textContent ?? undefined;
 }
 
@@ -79,12 +81,19 @@ describe("<BeaconDashboard>", () => {
   });
 
   it("re-scopes every metric when a site is picked from the dropdown", () => {
-    const rows = [row({ host: "alpha.com" }), row({ host: "alpha.com" }), row({ host: "alpha.com" }), row({ host: "beta.com" })];
+    const rows = [
+      row({ host: "alpha.com" }),
+      row({ host: "alpha.com" }),
+      row({ host: "alpha.com" }),
+      row({ host: "beta.com" })
+    ];
     const { container } = render(<BeaconDashboard rows={rows} running />);
     expect(statValue(container, "Requests")).toBe("4");
 
     fireEvent.click(container.querySelector(".bd-scope-btn")!);
-    const betaOption = Array.from(container.querySelectorAll<HTMLElement>(".bd-scope-opt")).find((o) => o.textContent?.includes("beta.com"));
+    const betaOption = Array.from(container.querySelectorAll<HTMLElement>(".bd-scope-opt")).find((o) =>
+      o.textContent?.includes("beta.com")
+    );
     expect(betaOption).toBeTruthy();
     fireEvent.click(betaOption!);
 

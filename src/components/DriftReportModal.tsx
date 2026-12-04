@@ -49,7 +49,10 @@ export function DriftReportModal({ workspace, onClose, onOpenRequest }: Props) {
   }, [workspace.history]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
       <div className="modal drift-report-modal">
         <header>
           <strong>
@@ -69,7 +72,8 @@ export function DriftReportModal({ workspace, onClose, onOpenRequest }: Props) {
           ) : (
             <>
               <CheckCircle2 size={16} />
-              No drift detected across {trackedCount} tracked request(s) — every response matches its previous run.
+              No drift detected across {trackedCount} tracked request(s) — every response matches its previous
+              run.
             </>
           )}
         </div>
@@ -77,7 +81,11 @@ export function DriftReportModal({ workspace, onClose, onOpenRequest }: Props) {
         <div className="drift-report-list">
           {rows.map((row) => (
             <div key={row.requestId} className="drift-report-item">
-              <button className="drift-report-head" onClick={() => onOpenRequest(row.requestId)} title="Open request">
+              <button
+                className="drift-report-head"
+                onClick={() => onOpenRequest(row.requestId)}
+                title="Open request"
+              >
                 <span className={`method-badge ${methodClass(row.method)}`}>{methodShort(row.method)}</span>
                 <span className="drift-report-name">{row.name}</span>
                 <span className="drift-chips">
@@ -95,7 +103,11 @@ export function DriftReportModal({ workspace, onClose, onOpenRequest }: Props) {
                     <span className="drift-kind">{entry.kind}</span>
                     <code className="drift-path">{entry.path}</code>
                     <span className="drift-detail">
-                      {entry.kind === "type" ? `${entry.before} → ${entry.after}` : entry.kind === "added" ? entry.after : entry.before}
+                      {entry.kind === "type"
+                        ? `${entry.before} → ${entry.after}`
+                        : entry.kind === "added"
+                          ? entry.after
+                          : entry.before}
                     </span>
                   </div>
                 ))}
@@ -106,7 +118,9 @@ export function DriftReportModal({ workspace, onClose, onOpenRequest }: Props) {
             <div className="set-empty">
               <CheckCircle2 size={26} />
               <strong>All contracts stable</strong>
-              <span>Send requests over time and Orbittest_Client will flag any response shape that changes here.</span>
+              <span>
+                Send requests over time and Orbittest_Client will flag any response shape that changes here.
+              </span>
             </div>
           )}
         </div>

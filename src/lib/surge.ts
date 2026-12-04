@@ -3,16 +3,32 @@
 // is a client-side PREVIEW of that same clamp so the form fields cap visually before submit, never
 // the enforcement boundary itself (a patched renderer still can't exceed what the main process allows).
 
-import type { SurgeLatency, SurgeLatencyHistogram, SurgeRunConfig, SurgeRunSummary, SurgeSeriesPoint, SurgeStatusCounts } from "../vite-env";
+import type {
+  SurgeLatency,
+  SurgeLatencyHistogram,
+  SurgeRunConfig,
+  SurgeRunSummary,
+  SurgeSeriesPoint,
+  SurgeStatusCounts
+} from "../vite-env";
 
-export function clampSurgeConfig(config: SurgeRunConfig, caps: { maxVUs: number; maxDurationSec: number }): SurgeRunConfig {
+export function clampSurgeConfig(
+  config: SurgeRunConfig,
+  caps: { maxVUs: number; maxDurationSec: number }
+): SurgeRunConfig {
   const maxVUs = Math.max(1, Math.round(caps.maxVUs) || 1);
   const maxDurationSec = Math.max(1, Math.round(caps.maxDurationSec) || 1);
   const vus = Math.min(maxVUs, Math.max(1, Math.round(config.vus) || 1));
-  const durationSec = config.durationSec != null ? Math.min(maxDurationSec, Math.max(1, Math.round(config.durationSec))) : undefined;
+  const durationSec =
+    config.durationSec != null
+      ? Math.min(maxDurationSec, Math.max(1, Math.round(config.durationSec)))
+      : undefined;
   const requestCount = config.requestCount != null ? Math.max(1, Math.round(config.requestCount)) : undefined;
   const iterations = config.iterations != null ? Math.max(1, Math.round(config.iterations)) : undefined;
-  const rampSec = config.rampSec != null ? Math.max(0, Math.min(durationSec ?? maxDurationSec, Math.round(config.rampSec))) : undefined;
+  const rampSec =
+    config.rampSec != null
+      ? Math.max(0, Math.min(durationSec ?? maxDurationSec, Math.round(config.rampSec)))
+      : undefined;
   return { ...config, vus, durationSec, requestCount, iterations, rampSec };
 }
 
@@ -46,7 +62,12 @@ export function formatRps(n: number): string {
 // automatically by comparing the just-finished run against the most recent PRIOR run of the same
 // saved request.
 
-export type SurgeBaselineStats = { avgRps: number; latency: SurgeLatency; errors: number; requestsCompleted: number };
+export type SurgeBaselineStats = {
+  avgRps: number;
+  latency: SurgeLatency;
+  errors: number;
+  requestsCompleted: number;
+};
 
 export type SurgeBaselineDiff = {
   rpsDeltaPct: number;
@@ -69,7 +90,10 @@ function errorRatePct(stats: SurgeBaselineStats): number {
   return stats.requestsCompleted ? (stats.errors / stats.requestsCompleted) * 100 : 0;
 }
 
-export function diffAgainstBaseline(current: SurgeBaselineStats, baseline: SurgeBaselineStats): SurgeBaselineDiff {
+export function diffAgainstBaseline(
+  current: SurgeBaselineStats,
+  baseline: SurgeBaselineStats
+): SurgeBaselineDiff {
   const rpsDeltaPct = baseline.avgRps > 0 ? ((current.avgRps - baseline.avgRps) / baseline.avgRps) * 100 : 0;
   const p95DeltaMs = current.latency.p95 - baseline.latency.p95;
   const p95DeltaPct = baseline.latency.p95 > 0 ? (p95DeltaMs / baseline.latency.p95) * 100 : 0;
@@ -88,7 +112,9 @@ export function diffAgainstBaseline(current: SurgeBaselineStats, baseline: Surge
 export function describeBaselineDiff(diff: SurgeBaselineDiff): string {
   const parts: string[] = [];
   if (Math.abs(diff.p95DeltaPct) >= 3) {
-    parts.push(`p95 latency is ${Math.abs(Math.round(diff.p95DeltaPct))}% ${diff.p95DeltaMs >= 0 ? "slower" : "faster"}`);
+    parts.push(
+      `p95 latency is ${Math.abs(Math.round(diff.p95DeltaPct))}% ${diff.p95DeltaMs >= 0 ? "slower" : "faster"}`
+    );
   }
   if (Math.abs(diff.errorRateDeltaPts) >= 0.5) {
     parts.push(
@@ -98,7 +124,9 @@ export function describeBaselineDiff(diff: SurgeBaselineDiff): string {
     );
   }
   if (Math.abs(diff.rpsDeltaPct) >= 5) {
-    parts.push(`throughput is ${Math.abs(Math.round(diff.rpsDeltaPct))}% ${diff.rpsDeltaPct >= 0 ? "higher" : "lower"}`);
+    parts.push(
+      `throughput is ${Math.abs(Math.round(diff.rpsDeltaPct))}% ${diff.rpsDeltaPct >= 0 ? "higher" : "lower"}`
+    );
   }
   return parts.length ? parts.join(", ") : "no meaningful change";
 }
@@ -110,8 +138,14 @@ export function describeBaselineDiff(diff: SurgeBaselineDiff): string {
  *  machine, network, and target, so "p95 is 40% slower than last time" would be comparing two
  *  different experiments. A colleague's report is there to be read, not to silently redefine your
  *  own baseline. */
-export function findPreviousRun(history: SurgeRunSummary[], requestId: string, current: { runId: string; ts: number }): SurgeRunSummary | null {
-  const priors = history.filter((r) => !r.imported && r.requestId === requestId && r.runId !== current.runId && r.ts < current.ts);
+export function findPreviousRun(
+  history: SurgeRunSummary[],
+  requestId: string,
+  current: { runId: string; ts: number }
+): SurgeRunSummary | null {
+  const priors = history.filter(
+    (r) => !r.imported && r.requestId === requestId && r.runId !== current.runId && r.ts < current.ts
+  );
   if (!priors.length) return null;
   return priors.reduce((latest, r) => (r.ts > latest.ts ? r : latest));
 }
@@ -139,11 +173,17 @@ export function findBreakingPoint(series: SurgeSeriesPoint[]): SurgeBreakingPoin
 
   for (let i = baselineCount; i < series.length; i++) {
     const point = series[i];
-    if (point.p95 >= baselineP95 * LATENCY_RELATIVE_JUMP && point.p95 - baselineP95 >= LATENCY_ABSOLUTE_FLOOR_MS) {
+    if (
+      point.p95 >= baselineP95 * LATENCY_RELATIVE_JUMP &&
+      point.p95 - baselineP95 >= LATENCY_ABSOLUTE_FLOOR_MS
+    ) {
       return { atMs: point.t, rps: point.rps, p95: point.p95, cause: "latency" };
     }
     const window = series.slice(Math.max(0, i - ERROR_WINDOW + 1), i + 1);
-    if (window.length === ERROR_WINDOW && window.filter((p) => p.errors > 0).length >= ERROR_WINDOW_MIN_HITS) {
+    if (
+      window.length === ERROR_WINDOW &&
+      window.filter((p) => p.errors > 0).length >= ERROR_WINDOW_MIN_HITS
+    ) {
       return { atMs: point.t, rps: point.rps, p95: point.p95, cause: "errors" };
     }
   }
@@ -167,7 +207,12 @@ export function describeBreakingPoint(bp: SurgeBreakingPoint | null): string {
 
 export type SurgeTone = "good" | "warn" | "bad" | "neutral";
 export type SurgeSummaryPoint = { label: string; text: string; tone: SurgeTone };
-export type SurgeSummary = { tone: SurgeTone; headline: string; points: SurgeSummaryPoint[]; nextSteps: string[] };
+export type SurgeSummary = {
+  tone: SurgeTone;
+  headline: string;
+  points: SurgeSummaryPoint[];
+  nextSteps: string[];
+};
 
 export type SurgeSummaryInput = {
   vus: number;
@@ -268,7 +313,10 @@ export function summarizeRun(input: SurgeSummaryInput): SurgeSummary {
   // 70 never came back at all…") instead of repeating the number ("The other 70: 70 never came…").
   const failureParts: Array<{ count: number; text: string }> = [];
   if (statusCounts["5xx"]) {
-    failureParts.push({ count: statusCounts["5xx"], text: "returned a 5xx server error (the server took the request and then broke handling it)" });
+    failureParts.push({
+      count: statusCounts["5xx"],
+      text: "returned a 5xx server error (the server took the request and then broke handling it)"
+    });
   }
   if (statusCounts["4xx"]) {
     failureParts.push({
@@ -332,9 +380,13 @@ export function summarizeRun(input: SurgeSummaryInput): SurgeSummary {
     );
   }
   if (failed === 0 && latency.p95 < 1000) {
-    nextSteps.push(`Nothing broke at ${users} — raise the virtual users (or add a ramp-up) until something does, to find this target's ceiling.`);
+    nextSteps.push(
+      `Nothing broke at ${users} — raise the virtual users (or add a ramp-up) until something does, to find this target's ceiling.`
+    );
   }
-  nextSteps.push("Change one thing, then run it again — Surge compares the next run against this one automatically.");
+  nextSteps.push(
+    "Change one thing, then run it again — Surge compares the next run against this one automatically."
+  );
 
   return { tone, headline, points, nextSteps };
 }

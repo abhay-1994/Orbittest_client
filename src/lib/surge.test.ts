@@ -16,7 +16,12 @@ import {
 } from "./surge";
 import type { SurgeLatency, SurgeRunConfig, SurgeRunSummary, SurgeSeriesPoint } from "../vite-env";
 
-const config = (patch: Partial<SurgeRunConfig>): SurgeRunConfig => ({ collectionId: "c", requestId: "r", vus: 5, ...patch });
+const config = (patch: Partial<SurgeRunConfig>): SurgeRunConfig => ({
+  collectionId: "c",
+  requestId: "r",
+  vus: 5,
+  ...patch
+});
 
 describe("clampSurgeConfig", () => {
   it("clamps VUs and duration down when over the tier cap", () => {
@@ -44,14 +49,23 @@ describe("clampSurgeConfig", () => {
   });
 
   it("clamps ramp-up to the (clamped) run duration", () => {
-    const out = clampSurgeConfig(config({ durationSec: 20, rampSec: 999 }), { maxVUs: 10, maxDurationSec: 60 });
+    const out = clampSurgeConfig(config({ durationSec: 20, rampSec: 999 }), {
+      maxVUs: 10,
+      maxDurationSec: 60
+    });
     expect(out.rampSec).toBe(20);
   });
 
   it("keeps iterations per VU, floored at 1, and leaves it undefined when unset", () => {
-    expect(clampSurgeConfig(config({ iterations: 3 }), { maxVUs: 10, maxDurationSec: 60 }).iterations).toBe(3);
-    expect(clampSurgeConfig(config({ iterations: 0 }), { maxVUs: 10, maxDurationSec: 60 }).iterations).toBe(1);
-    expect(clampSurgeConfig(config({ durationSec: 30 }), { maxVUs: 10, maxDurationSec: 60 }).iterations).toBeUndefined();
+    expect(clampSurgeConfig(config({ iterations: 3 }), { maxVUs: 10, maxDurationSec: 60 }).iterations).toBe(
+      3
+    );
+    expect(clampSurgeConfig(config({ iterations: 0 }), { maxVUs: 10, maxDurationSec: 60 }).iterations).toBe(
+      1
+    );
+    expect(
+      clampSurgeConfig(config({ durationSec: 30 }), { maxVUs: 10, maxDurationSec: 60 }).iterations
+    ).toBeUndefined();
   });
 
   it("does not cap iterations by the VU cap — a one-wave run is still bounded by VUs, not loops", () => {
@@ -139,7 +153,9 @@ describe("diffAgainstBaseline", () => {
 
 describe("describeBaselineDiff", () => {
   it("describes a clear regression", () => {
-    const text = describeBaselineDiff(diffAgainstBaseline(stats({ latency: lat(400) }), stats({ latency: lat(200) })));
+    const text = describeBaselineDiff(
+      diffAgainstBaseline(stats({ latency: lat(400) }), stats({ latency: lat(200) }))
+    );
     expect(text).toMatch(/slower/);
   });
 
@@ -172,7 +188,11 @@ describe("findPreviousRun", () => {
   });
 
   it("picks the closest prior run for the same request", () => {
-    const history = [run({ runId: "a", ts: 1000 }), run({ runId: "b", ts: 3000 }), run({ runId: "c", ts: 2000 })];
+    const history = [
+      run({ runId: "a", ts: 1000 }),
+      run({ runId: "b", ts: 3000 }),
+      run({ runId: "c", ts: 2000 })
+    ];
     expect(findPreviousRun(history, "req-1", { runId: "d", ts: 4000 })?.runId).toBe("b");
   });
 
@@ -298,10 +318,14 @@ describe("summarizeRun", () => {
     statusCounts: { "2xx": 100, "3xx": 0, "4xx": 0, "5xx": 0, err: 0 },
     ...patch
   });
-  const pointText = (input: SurgeSummaryInput, label: string) => summarizeRun(input).points.find((p) => p.label === label)?.text || "";
+  const pointText = (input: SurgeSummaryInput, label: string) =>
+    summarizeRun(input).points.find((p) => p.label === label)?.text || "";
 
   it("describes a single-wave run as a burst, not as clients re-firing in a loop", () => {
-    const text = pointText(summaryInput({ iterations: 1, vus: 50, requestsCompleted: 50, durationMs: 400 }), "Throughput");
+    const text = pointText(
+      summaryInput({ iterations: 1, vus: 50, requestsCompleted: 50, durationMs: 400 }),
+      "Throughput"
+    );
     expect(text).toMatch(/all at the same moment/);
     expect(text).toMatch(/burst/);
     expect(text).not.toMatch(/as soon as the last one answered/);
@@ -332,7 +356,11 @@ describe("summarizeRun", () => {
   });
 
   it("reports a mostly-failed run as bad and names the transport failures", () => {
-    const input = summaryInput({ requestsCompleted: 138, errors: 70, statusCounts: { "2xx": 68, "3xx": 0, "4xx": 0, "5xx": 0, err: 70 } });
+    const input = summaryInput({
+      requestsCompleted: 138,
+      errors: 70,
+      statusCounts: { "2xx": 68, "3xx": 0, "4xx": 0, "5xx": 0, err: 70 }
+    });
     const summary = summarizeRun(input);
     expect(summary.tone).toBe("bad");
     expect(summary.headline).toMatch(/couldn't keep up/);
@@ -343,7 +371,9 @@ describe("summarizeRun", () => {
   // The engine counts only no-response failures in `errors`, so a wall of 500s reads as a 0% error
   // rate on the dashboard — the summary has to say that out loud.
   it("warns when the error-rate tile hides 4xx/5xx responses", () => {
-    const summary = summarizeRun(summaryInput({ errors: 0, statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 100, err: 0 } }));
+    const summary = summarizeRun(
+      summaryInput({ errors: 0, statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 100, err: 0 } })
+    );
     const caveat = summary.points.find((p) => p.label === "About that error rate");
     expect(caveat?.text).toMatch(/counts only requests that got no response/);
     expect(caveat?.text).toMatch(/100%/);
@@ -351,12 +381,17 @@ describe("summarizeRun", () => {
   });
 
   it("points a 4xx-dominated run at the request rather than at capacity", () => {
-    const summary = summarizeRun(summaryInput({ errors: 0, statusCounts: { "2xx": 40, "3xx": 0, "4xx": 60, "5xx": 0, err: 0 } }));
+    const summary = summarizeRun(
+      summaryInput({ errors: 0, statusCounts: { "2xx": 40, "3xx": 0, "4xx": 60, "5xx": 0, err: 0 } })
+    );
     expect(summary.nextSteps[0]).toMatch(/Send this request once from the editor/);
   });
 
   it("lists each failure kind with its own count when a run failed several ways", () => {
-    const input = summaryInput({ errors: 10, statusCounts: { "2xx": 70, "3xx": 0, "4xx": 5, "5xx": 15, err: 10 } });
+    const input = summaryInput({
+      errors: 10,
+      statusCounts: { "2xx": 70, "3xx": 0, "4xx": 5, "5xx": 15, err: 10 }
+    });
     const text = pointText(input, "Reliability");
     expect(text).toMatch(/The other 30: 15 returned a 5xx/);
     expect(text).toMatch(/5 were rejected with a 4xx/);
@@ -368,7 +403,13 @@ describe("summarizeRun", () => {
   });
 
   it("handles a run where nothing completed without dividing by zero", () => {
-    const summary = summarizeRun(summaryInput({ requestsCompleted: 0, avgRps: 0, statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0, err: 0 } }));
+    const summary = summarizeRun(
+      summaryInput({
+        requestsCompleted: 0,
+        avgRps: 0,
+        statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0, err: 0 }
+      })
+    );
     expect(summary.tone).toBe("bad");
     expect(summary.headline).toMatch(/Nothing came back/);
     expect(summary.points).toEqual([]);

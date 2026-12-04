@@ -14,7 +14,11 @@ describe("templatizeCapture", () => {
     });
     expect(r.url).toBe("{{baseUrl}}/users/{{id}}/orders/{{id2}}");
     expect(r.variables).toContainEqual({ key: "id", value: "42", secret: false });
-    expect(r.variables).toContainEqual({ key: "id2", value: "550e8400-e29b-41d4-a716-446655440000", secret: false });
+    expect(r.variables).toContainEqual({
+      key: "id2",
+      value: "550e8400-e29b-41d4-a716-446655440000",
+      secret: false
+    });
   });
 
   it("treats 24-char hex (ObjectId) segments as ids but leaves short words alone", () => {

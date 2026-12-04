@@ -7,7 +7,16 @@ import requestBuild from "../electron/lib/request-build.cjs";
 import workspaceSchema from "../electron/lib/workspace-schema.cjs";
 import importExport from "../electron/lib/import-export.cjs";
 import pulsarStore from "../electron/lib/pulsar.cjs";
-import type { ApiRequest, Collection, Environment, HistoryItem, KeyValueRow, Pulsar, PulsarRun, Workspace } from "../src/vite-env";
+import type {
+  ApiRequest,
+  Collection,
+  Environment,
+  HistoryItem,
+  KeyValueRow,
+  Pulsar,
+  PulsarRun,
+  Workspace
+} from "../src/vite-env";
 
 // Explicit types for the shared CommonJS engine (allowJs infers them too loosely).
 const { resolveVariables, buildUrl, headersFromRows, applyAuth, buildBody } = requestBuild as unknown as {
@@ -15,7 +24,11 @@ const { resolveVariables, buildUrl, headersFromRows, applyAuth, buildBody } = re
   buildUrl: (req: ApiRequest, env: Environment | null) => URL;
   headersFromRows: (rows: KeyValueRow[], env: Environment | null) => Record<string, string>;
   applyAuth: (req: ApiRequest, env: Environment | null, url: URL, headers: Record<string, string>) => void;
-  buildBody: (req: ApiRequest, env: Environment | null, headers: Record<string, string>) => string | undefined;
+  buildBody: (
+    req: ApiRequest,
+    env: Environment | null,
+    headers: Record<string, string>
+  ) => string | undefined;
 };
 const { looksLikeWorkspace, migrateWorkspace, migrateRequest } = workspaceSchema as unknown as {
   looksLikeWorkspace: (json: unknown) => boolean;
@@ -97,7 +110,12 @@ function loadWorkspace(file: string): Workspace {
 function collectionFromFile(json: any): Collection | null {
   if (!json || typeof json !== "object") return null;
   if (Array.isArray(json.requests)) {
-    return { id: "col", name: json.name || "Collection", variables: json.variables || [], requests: json.requests.map(migrateRequest) } as Collection;
+    return {
+      id: "col",
+      name: json.name || "Collection",
+      variables: json.variables || [],
+      requests: json.requests.map(migrateRequest)
+    } as Collection;
   }
   if (json.info && Array.isArray(json.item)) return importPostmanCollection(json);
   return null;
@@ -112,7 +130,9 @@ function environmentFromFile(json: any): Environment | null {
   }
   if (Array.isArray(json)) {
     const first = json.find((e) => e && typeof e === "object" && Array.isArray(e.variables));
-    return first ? { id: first.id || "env-file", name: first.name || "Imported environment", variables: first.variables } : null;
+    return first
+      ? { id: first.id || "env-file", name: first.name || "Imported environment", variables: first.variables }
+      : null;
   }
   const pm = environmentFromPostman(json);
   if (pm) return pm;
@@ -134,23 +154,35 @@ function loadRunInput(opts: RunOptions): { ws: Workspace; envSelector?: string }
   } catch (error) {
     throw new Error(`Could not read "${opts.workspacePath}": ${(error as Error).message}`);
   }
-  if (looksLikeWorkspace(raw)) return { ws: migrateWorkspace(raw, opts.workspacePath) as Workspace, envSelector: opts.environment };
+  if (looksLikeWorkspace(raw))
+    return { ws: migrateWorkspace(raw, opts.workspacePath) as Workspace, envSelector: opts.environment };
 
   const collection = collectionFromFile(raw);
-  if (!collection) throw new Error(`"${opts.workspacePath}" is not an Orbittest workspace or a collection file.`);
+  if (!collection)
+    throw new Error(`"${opts.workspacePath}" is not an Orbittest workspace or a collection file.`);
 
   let environments: Environment[] = [];
   let activeEnvironmentId = "";
   if (opts.environment) {
     if (!existsSync(opts.environment)) {
-      throw new Error(`With a collection file, -e must be a path to an environment file (got "${opts.environment}").`);
+      throw new Error(
+        `With a collection file, -e must be a path to an environment file (got "${opts.environment}").`
+      );
     }
     const env = environmentFromFile(JSON.parse(readFileSync(opts.environment, "utf8")));
     if (!env) throw new Error(`"${opts.environment}" is not a recognizable environment or variables file.`);
     environments = [env];
     activeEnvironmentId = env.id;
   }
-  const ws = { version: 3, workspacePath: "", activeEnvironmentId, globals: [], collections: [collection], environments, history: [] } as unknown as Workspace;
+  const ws = {
+    version: 3,
+    workspacePath: "",
+    activeEnvironmentId,
+    globals: [],
+    collections: [collection],
+    environments,
+    history: []
+  } as unknown as Workspace;
   return { ws, envSelector: undefined };
 }
 
@@ -185,7 +217,11 @@ function selectRequests(ws: Workspace, opts: RunOptions): Selected[] {
 
 // Node sender — mirrors the core of the Electron request engine (without mTLS/proxy/OAuth):
 // resolve → build → fetch → shape a HistoryItem-like object for the assertion engine.
-async function sendRequest(request: ApiRequest, env: Environment | null, opts: RunOptions): Promise<HistoryItem> {
+async function sendRequest(
+  request: ApiRequest,
+  env: Environment | null,
+  opts: RunOptions
+): Promise<HistoryItem> {
   const url = buildUrl(request, env);
   const headers = headersFromRows(request.headers, env);
   applyAuth(request, env, url, headers);
@@ -347,14 +383,19 @@ export function listPulsars(workspacePath: string): Pulsar[] {
  * Run one monitor once, headlessly, and append the result to the SAME NDJSON store the desktop
  * app reads — so a cron/Task-Scheduler invocation feeds the app's dashboard. Returns the run.
  */
-export async function runPulsarCli(opts: PulsarCliOptions): Promise<{ run: PulsarRun; pulsar: Pulsar; storeDir: string }> {
+export async function runPulsarCli(
+  opts: PulsarCliOptions
+): Promise<{ run: PulsarRun; pulsar: Pulsar; storeDir: string }> {
   if (opts.insecure) process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
   const ws = loadWorkspace(opts.workspacePath);
   const target = findPulsar(ws, opts.pulsarId);
 
   const send: PulsarSend = async (request, environment) => {
     try {
-      const item = await sendRequest(request, environment, { workspacePath: opts.workspacePath, insecure: opts.insecure });
+      const item = await sendRequest(request, environment, {
+        workspacePath: opts.workspacePath,
+        insecure: opts.insecure
+      });
       return { ok: item.ok, item };
     } catch (error) {
       return { ok: false, error: (error as Error).message };

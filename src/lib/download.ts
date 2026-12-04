@@ -49,14 +49,20 @@ export function filenameFromDisposition(disposition?: string): string | null {
 export function suggestedFileName(item: HistoryItem): string {
   const contentType = item.headers["content-type"] || "";
   const disposition = item.headers["content-disposition"];
-  return filenameFromDisposition(disposition) || `orbittest_client-response-${item.id.slice(0, 8)}.${extensionFromContentType(contentType || "application/json")}`;
+  return (
+    filenameFromDisposition(disposition) ||
+    `orbittest_client-response-${item.id.slice(0, 8)}.${extensionFromContentType(contentType || "application/json")}`
+  );
 }
 
 export type SaveResponseResult = { ok: boolean; path?: string; error?: string; canceled?: boolean };
 
 /** Saves a response body to disk via the native Save dialog — text or binary alike, since
  *  binary bodies are already carried as base64 (see `bodyEncoding`) to survive the IPC round trip intact. */
-export async function saveResponseToFile(item: HistoryItem, fileName = suggestedFileName(item)): Promise<SaveResponseResult> {
+export async function saveResponseToFile(
+  item: HistoryItem,
+  fileName = suggestedFileName(item)
+): Promise<SaveResponseResult> {
   return window.orbit.io.saveResponseFile({
     fileName,
     content: item.rawBody,

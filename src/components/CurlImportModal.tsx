@@ -14,7 +14,10 @@ export function CurlImportModal({ onClose, onImport }: Props) {
   const parsed = useMemo(() => (text.trim() ? parseCurl(text) : null), [text]);
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && onClose()}
+    >
       <div className="modal narrow">
         <header>
           <strong>

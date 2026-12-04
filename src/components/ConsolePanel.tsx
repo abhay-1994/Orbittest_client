@@ -48,7 +48,9 @@ function RequestRow({ entry }: { entry: ConsoleEntry }) {
       <button className="con-row-head" onClick={() => setOpen((v) => !v)}>
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
         <span className="con-time">{time(entry.ts)}</span>
-        <span className={`method-badge ${methodClass(entry.method || "")}`}>{methodShort(entry.method || "")}</span>
+        <span className={`method-badge ${methodClass(entry.method || "")}`}>
+          {methodShort(entry.method || "")}
+        </span>
         {entry.iteration != null && <span className="con-iter">#{entry.iteration}</span>}
         {entry.error ? (
           <span className="con-status err">ERR</span>
@@ -98,7 +100,10 @@ function ScriptRow({ entry }: { entry: ConsoleEntry }) {
       </div>
       <div className="con-detail">
         {(entry.lines || []).map((line, i) => (
-          <pre key={i} className={`con-log-line ${line.startsWith("[error]") ? "err" : line.startsWith("[warn]") ? "warn" : ""}`}>
+          <pre
+            key={i}
+            className={`con-log-line ${line.startsWith("[error]") ? "err" : line.startsWith("[warn]") ? "warn" : ""}`}
+          >
             {line}
           </pre>
         ))}
@@ -131,7 +136,9 @@ export function ConsolePanel({ entries, onClear, onClose }: Props) {
       if (filter === "script" && e.kind !== "script") return false;
       if (filter === "error" && !(e.kind === "error" || e.error || e.ok === false)) return false;
       if (!q) return true;
-      return `${e.url || ""} ${e.message || ""} ${e.requestName || ""} ${(e.lines || []).join(" ")}`.toLowerCase().includes(q);
+      return `${e.url || ""} ${e.message || ""} ${e.requestName || ""} ${(e.lines || []).join(" ")}`
+        .toLowerCase()
+        .includes(q);
     });
   }, [entries, filter, query]);
 
@@ -150,7 +157,11 @@ export function ConsolePanel({ entries, onClear, onClose }: Props) {
         <strong>Console</strong>
         <div className="console-filters">
           {FILTERS.map((f) => (
-            <button key={f} className={`console-filter ${filter === f ? "active" : ""}`} onClick={() => setFilter(f)}>
+            <button
+              key={f}
+              className={`console-filter ${filter === f ? "active" : ""}`}
+              onClick={() => setFilter(f)}
+            >
               {f}
             </button>
           ))}
@@ -174,7 +185,10 @@ export function ConsolePanel({ entries, onClear, onClose }: Props) {
         {filtered.length === 0 ? (
           <div className="console-empty">
             <Terminal size={22} />
-            <span>No log entries yet. Send a request or run a collection — requests, responses, and your script <code>console.log</code> output appear here.</span>
+            <span>
+              No log entries yet. Send a request or run a collection — requests, responses, and your script{" "}
+              <code>console.log</code> output appear here.
+            </span>
           </div>
         ) : (
           filtered.map((entry) =>

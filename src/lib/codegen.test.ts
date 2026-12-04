@@ -47,7 +47,11 @@ describe("resolveVariables", () => {
   });
 
   it("lets a user variable override a dynamic name", () => {
-    const over: Environment = { id: "e", name: "x", variables: [{ id: "t", key: "$timestamp", value: "pinned" }] };
+    const over: Environment = {
+      id: "e",
+      name: "x",
+      variables: [{ id: "t", key: "$timestamp", value: "pinned" }]
+    };
     expect(resolveVariables("{{$timestamp}}", over)).toBe("pinned");
   });
 });
@@ -65,10 +69,7 @@ describe("toCurl", () => {
   });
 
   it("includes a JSON body and content-type for POST", () => {
-    const out = toCurl(
-      baseRequest({ method: "POST", bodyType: "json", body: '{"a":1}' }),
-      env
-    );
+    const out = toCurl(baseRequest({ method: "POST", bodyType: "json", body: '{"a":1}' }), env);
     expect(out).toContain("-d '{\"a\":1}'");
     expect(out).toContain("Content-Type: application/json");
   });
@@ -112,7 +113,7 @@ describe("toFetch / toAxios / toPython", () => {
     const out = toFetch(baseRequest({ method: "POST", bodyType: "json", body: '{"a":1}' }), env);
     expect(out).toContain('await fetch("https://api.example.test/users"');
     expect(out).toContain('method: "POST"');
-    expect(out).toContain("body: JSON.stringify({\"a\":1})");
+    expect(out).toContain('body: JSON.stringify({"a":1})');
   });
 
   it("axios output imports axios and lowercases the method", () => {
@@ -129,18 +130,12 @@ describe("toFetch / toAxios / toPython", () => {
   });
 
   it("appends enabled query params to the URL", () => {
-    const out = toFetch(
-      baseRequest({ query: [{ id: "q1", key: "page", value: "1", enabled: true }] }),
-      env
-    );
+    const out = toFetch(baseRequest({ query: [{ id: "q1", key: "page", value: "1", enabled: true }] }), env);
     expect(out).toContain("page=1");
   });
 
   it("omits disabled query params", () => {
-    const out = toFetch(
-      baseRequest({ query: [{ id: "q1", key: "page", value: "1", enabled: false }] }),
-      env
-    );
+    const out = toFetch(baseRequest({ query: [{ id: "q1", key: "page", value: "1", enabled: false }] }), env);
     expect(out).not.toContain("page=1");
   });
 });

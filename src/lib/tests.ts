@@ -45,7 +45,13 @@ export type PreRunResult = {
 };
 
 export function emptyWrites(): ScopedWrites {
-  return { local: {}, environment: {}, collection: {}, global: {}, secrets: { environment: [], collection: [], global: [] } };
+  return {
+    local: {},
+    environment: {},
+    collection: {},
+    global: {},
+    secrets: { environment: [], collection: [], global: [] }
+  };
 }
 
 /** Union the explicit secret marks of several script runs for one persisted scope. */
@@ -62,7 +68,9 @@ export function flattenWrites(writes: ScopedWrites): Record<string, string> {
 
 function toMap(environment: Environment | null): Record<string, string> {
   return Object.fromEntries(
-    (environment?.variables || []).filter((row) => row.enabled !== false && row.key).map((row) => [row.key, row.value])
+    (environment?.variables || [])
+      .filter((row) => row.enabled !== false && row.key)
+      .map((row) => [row.key, row.value])
   );
 }
 
@@ -113,7 +121,10 @@ function runInSandbox(payload: SandboxPayload): Promise<SandboxResult> {
       const message = `Script exceeded the ${SCRIPT_TIMEOUT_MS / 1000}s time limit`;
       finish(
         payload.mode === "test"
-          ? { results: [{ id: crypto.randomUUID(), name: "Script timeout", passed: false, error: message }], writes: emptyWrites() }
+          ? {
+              results: [{ id: crypto.randomUUID(), name: "Script timeout", passed: false, error: message }],
+              writes: emptyWrites()
+            }
           : { results: [], writes: emptyWrites(), error: message }
       );
     }, SCRIPT_TIMEOUT_MS);
@@ -125,7 +136,10 @@ function runInSandbox(payload: SandboxPayload): Promise<SandboxResult> {
       // Surface the failure as a visible result instead of an empty Tests tab.
       finish(
         payload.mode === "test"
-          ? { results: [{ id: crypto.randomUUID(), name: "Script error", passed: false, error: message }], writes: emptyWrites() }
+          ? {
+              results: [{ id: crypto.randomUUID(), name: "Script error", passed: false, error: message }],
+              writes: emptyWrites()
+            }
           : { results: [], writes: emptyWrites(), error: message }
       );
     };
@@ -159,7 +173,14 @@ export async function runTestScript(
     durationMs: item.durationMs,
     sizeBytes: item.sizeBytes
   };
-  const { results, writes, logs } = await runInSandbox({ mode: "test", script, baseVars: toMap(environment), response, data, iteration });
+  const { results, writes, logs } = await runInSandbox({
+    mode: "test",
+    script,
+    baseVars: toMap(environment),
+    response,
+    data,
+    iteration
+  });
   return { results, writes, logs: logs || [] };
 }
 
@@ -174,15 +195,26 @@ export async function runPreRequestScript(
   iteration?: number
 ): Promise<PreRunResult> {
   if (!script.trim()) return { writes: emptyWrites(), logs: [] };
-  const { writes, error, logs } = await runInSandbox({ mode: "pre", script, baseVars: toMap(environment), data, iteration });
+  const { writes, error, logs } = await runInSandbox({
+    mode: "pre",
+    script,
+    baseVars: toMap(environment),
+    data,
+    iteration
+  });
   return error ? { writes, error, logs: logs || [] } : { writes, logs: logs || [] };
 }
 
 /** Overlay pre-request variable overrides onto an environment without mutating it. */
-export function overlayEnvironment(environment: Environment | null, vars: Record<string, string>): Environment | null {
+export function overlayEnvironment(
+  environment: Environment | null,
+  vars: Record<string, string>
+): Environment | null {
   const keys = Object.keys(vars);
   if (!keys.length) return environment;
-  const base = environment ? structuredClone(environment) : { id: "env-ephemeral", name: "Ephemeral", variables: [] };
+  const base = environment
+    ? structuredClone(environment)
+    : { id: "env-ephemeral", name: "Ephemeral", variables: [] };
   for (const key of keys) {
     const existing = base.variables.find((row) => row.key === key);
     if (existing) existing.value = vars[key];

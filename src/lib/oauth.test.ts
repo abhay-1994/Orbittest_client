@@ -45,7 +45,12 @@ describe("buildAuthorizeUrl", () => {
 describe("normalizeToken", () => {
   it("maps token fields and derives an absolute expiry", () => {
     const before = Date.now();
-    const token = oauth.normalizeToken({ access_token: "at", refresh_token: "rt", token_type: "Bearer", expires_in: 3600 });
+    const token = oauth.normalizeToken({
+      access_token: "at",
+      refresh_token: "rt",
+      token_type: "Bearer",
+      expires_in: 3600
+    });
     expect(token.accessToken).toBe("at");
     expect(token.refreshToken).toBe("rt");
     expect(token.expiresAt).toBeGreaterThanOrEqual(before + 3600 * 1000);
@@ -58,7 +63,9 @@ describe("normalizeToken", () => {
 
 describe("resolveConfig", () => {
   it("resolves variables in string fields only", () => {
-    const out = oauth.resolveConfig({ clientId: "{{id}}", usePkce: true }, (v: string) => v.replace("{{id}}", "real"));
+    const out = oauth.resolveConfig({ clientId: "{{id}}", usePkce: true }, (v: string) =>
+      v.replace("{{id}}", "real")
+    );
     expect(out.clientId).toBe("real");
     expect(out.usePkce).toBe(true);
   });

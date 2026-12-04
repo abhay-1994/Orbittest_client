@@ -50,7 +50,12 @@ import { analyzePreflight } from "../lib/preflight";
 import { PreflightPanel } from "./PreflightPanel";
 import { effectiveEnvironment } from "../lib/variables";
 import { collectVariables } from "../lib/variable-scan";
-import { buildReportDocument, parseReportDocument, serializeReport, suggestedReportFileName } from "../lib/surge-report";
+import {
+  buildReportDocument,
+  parseReportDocument,
+  serializeReport,
+  suggestedReportFileName
+} from "../lib/surge-report";
 import { surgeReportHtml, surgeReportJson } from "../lib/surge-report-export";
 
 type Props = {
@@ -77,7 +82,8 @@ const STAT_HINTS = {
   rps: "Requests per second — how much traffic the target actually served, averaged over the run.",
   liveRps: "Requests per second right now, in this moment of the run.",
   p95: "95th-percentile response time: 95% of requests were faster than this, 5% were slower. It's the 'bad day' number real users complain about — averages hide it.",
-  errorRate: "Share of requests that got no response at all (timeout, refused, or dropped connection). Requests that came back as 4xx or 5xx are NOT counted here — see the summary below.",
+  errorRate:
+    "Share of requests that got no response at all (timeout, refused, or dropped connection). Requests that came back as 4xx or 5xx are NOT counted here — see the summary below.",
   requests: "How many requests finished during the run."
 } as const;
 
@@ -113,7 +119,11 @@ function ExportMenu({ onExport, slim }: { onExport: (format: SurgeReportFormat) 
 
   return (
     <div className={`surge-export-wrap ${slim ? "" : "grow"}`} onClick={(event) => event.stopPropagation()}>
-      <button className={`set-btn ${slim ? "slim" : ""}`} title="Save this report as a file" onClick={() => setOpen((value) => !value)}>
+      <button
+        className={`set-btn ${slim ? "slim" : ""}`}
+        title="Save this report as a file"
+        onClick={() => setOpen((value) => !value)}
+      >
         <Share2 size={slim ? 12 : 13} /> Export{slim ? "" : " report"} <ChevronDown size={12} />
       </button>
       {open && (
@@ -138,11 +148,18 @@ function ExportMenu({ onExport, slim }: { onExport: (format: SurgeReportFormat) 
 }
 
 const STATUS_CLASSES: Array<keyof SurgeStatusCounts> = ["2xx", "3xx", "4xx", "5xx", "err"];
-const STATUS_TONE: Record<keyof SurgeStatusCounts, string> = { "2xx": "good", "3xx": "info", "4xx": "bad", "5xx": "bad", err: "bad" };
+const STATUS_TONE: Record<keyof SurgeStatusCounts, string> = {
+  "2xx": "good",
+  "3xx": "info",
+  "4xx": "bad",
+  "5xx": "bad",
+  err: "bad"
+};
 const STATUS_HINT: Record<keyof SurgeStatusCounts, string> = {
   "2xx": "Success — the server did what the request asked.",
   "3xx": "Redirect — the server sent the request somewhere else.",
-  "4xx": "Rejected — the server understood the request and refused it (wrong URL, missing or expired auth, invalid body).",
+  "4xx":
+    "Rejected — the server understood the request and refused it (wrong URL, missing or expired auth, invalid body).",
   "5xx": "Server error — the server accepted the request and then failed handling it.",
   err: "No response at all — timed out, refused, or the connection dropped."
 };
@@ -218,14 +235,23 @@ function SurgeResultPanel({
   // after upgrading will legitimately have "no prior run" even if older, unmatchable entries exist.
   // An imported report is one side of a comparison that can't be made: it was measured on another
   // machine against another target, so neither "vs your last run" direction is meaningful.
-  const previousRun = !running && !imported && requestId && history?.length ? findPreviousRun(history, requestId, { runId, ts: startedAt }) : null;
+  const previousRun =
+    !running && !imported && requestId && history?.length
+      ? findPreviousRun(history, requestId, { runId, ts: startedAt })
+      : null;
   const baselineDiff = previousRun
     ? diffAgainstBaseline(
         { avgRps, latency, errors, requestsCompleted },
-        { avgRps: previousRun.avgRps, latency: previousRun.latency, errors: previousRun.errors, requestsCompleted: previousRun.requestsCompleted }
+        {
+          avgRps: previousRun.avgRps,
+          latency: previousRun.latency,
+          errors: previousRun.errors,
+          requestsCompleted: previousRun.requestsCompleted
+        }
       )
     : null;
-  const breakingPoint = !running && series.length >= MIN_POINTS_FOR_ANALYSIS ? findBreakingPoint(series) : undefined;
+  const breakingPoint =
+    !running && series.length >= MIN_POINTS_FOR_ANALYSIS ? findBreakingPoint(series) : undefined;
 
   // The plain-English report. Only for a settled run — mid-run the verdict would rewrite itself
   // every tick, which reads as noise rather than as an explanation.
@@ -245,7 +271,9 @@ function SurgeResultPanel({
   return (
     <>
       <div className="pls-stats">
-        {activeVUs != null && <Stat label="Virtual users" value={`${activeVUs} / ${targetVUs}`} hint={STAT_HINTS.vus} />}
+        {activeVUs != null && (
+          <Stat label="Virtual users" value={`${activeVUs} / ${targetVUs}`} hint={STAT_HINTS.vus} />
+        )}
         <Stat
           label={running ? "RPS (live)" : "Avg RPS"}
           value={formatRps(running ? rps || 0 : avgRps)}
@@ -260,7 +288,11 @@ function SurgeResultPanel({
         />
         <Stat
           label="Requests"
-          value={running ? `${requestsCompleted.toLocaleString()} / ${requestsSent.toLocaleString()}` : requestsCompleted.toLocaleString()}
+          value={
+            running
+              ? `${requestsCompleted.toLocaleString()} / ${requestsSent.toLocaleString()}`
+              : requestsCompleted.toLocaleString()
+          }
           hint={STAT_HINTS.requests}
         />
       </div>
@@ -309,23 +341,30 @@ function SurgeResultPanel({
             <div className="surge-insight neutral">
               <Download size={13} />
               <span>
-                Imported report{imported.from ? ` (${imported.from})` : ""} — every number below is exactly what the run recorded on the machine it ran
-                on. It isn't compared against your own runs, and your runs aren't compared against it.
+                Imported report{imported.from ? ` (${imported.from})` : ""} — every number below is exactly
+                what the run recorded on the machine it ran on. It isn't compared against your own runs, and
+                your runs aren't compared against it.
               </span>
             </div>
           ) : (
             requestId &&
             (baselineDiff && previousRun ? (
-              <div className={`surge-insight ${baselineDiff.verdict === "worse" ? "warn" : baselineDiff.verdict === "better" ? "ok" : "neutral"}`}>
+              <div
+                className={`surge-insight ${baselineDiff.verdict === "worse" ? "warn" : baselineDiff.verdict === "better" ? "ok" : "neutral"}`}
+              >
                 {baselineDiff.verdict === "worse" ? <AlertTriangle size={13} /> : <CheckCircle2 size={13} />}
                 <span>
-                  vs your last run ({relativeTime(new Date(previousRun.ts).toISOString())}): {describeBaselineDiff(baselineDiff)}
+                  vs your last run ({relativeTime(new Date(previousRun.ts).toISOString())}):{" "}
+                  {describeBaselineDiff(baselineDiff)}
                 </span>
               </div>
             ) : (
               <div className="surge-insight neutral">
                 <History size={13} />
-                <span>First recorded run for this request — run it again later to see a vs-last-run comparison here.</span>
+                <span>
+                  First recorded run for this request — run it again later to see a vs-last-run comparison
+                  here.
+                </span>
               </div>
             ))
           )}
@@ -340,7 +379,9 @@ function SurgeResultPanel({
               <span className="bd-panel-hint">how many requests the target answered each second</span>
             </div>
             <TimeChart
-              lines={[{ key: "rps", label: "req/s", color: "#4d9eff", values: series.map((p) => p.rps), fill: true }]}
+              lines={[
+                { key: "rps", label: "req/s", color: "#4d9eff", values: series.map((p) => p.rps), fill: true }
+              ]}
               times={times}
               format={(v) => `${v.toFixed(1)} req/s`}
               gradId="surge-grad-rps"
@@ -352,7 +393,15 @@ function SurgeResultPanel({
               <span className="bd-panel-hint">how long the slowest 5% of responses took, over the run</span>
             </div>
             <TimeChart
-              lines={[{ key: "p95", label: "p95 ms", color: "#f59e0b", values: series.map((p) => p.p95), fill: true }]}
+              lines={[
+                {
+                  key: "p95",
+                  label: "p95 ms",
+                  color: "#f59e0b",
+                  values: series.map((p) => p.p95),
+                  fill: true
+                }
+              ]}
               times={times}
               format={(v) => `${Math.round(v)} ms`}
               gradId="surge-grad-lat"
@@ -403,7 +452,10 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
   const [rampSec, setRampSec] = useState(0);
 
   const collection = workspace.collections.find((c) => c.id === collectionId);
-  const targetRequest = useMemo(() => collection?.requests.find((r) => r.id === requestId) || null, [collection, requestId]);
+  const targetRequest = useMemo(
+    () => collection?.requests.find((r) => r.id === requestId) || null,
+    [collection, requestId]
+  );
 
   // Same resolution the actual load-generation engine will use — lets the config form show the
   // exact request (URL, headers, body, secrets masked) Surge is about to fire concurrently, before
@@ -420,7 +472,11 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
     [workspace, collectionId, targetEnvironment]
   );
   const targetVariables = useMemo(
-    () => collectVariables(workspace, collectionId, targetEnvironment, [targetRequest?.preRequestScript, targetRequest?.testScript]),
+    () =>
+      collectVariables(workspace, collectionId, targetEnvironment, [
+        targetRequest?.preRequestScript,
+        targetRequest?.testScript
+      ]),
     [workspace, collectionId, targetEnvironment, targetRequest]
   );
   const targetPreflight = useMemo(
@@ -438,7 +494,9 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
   // silently leaving requestId empty, which would leave "Start Surge" permanently disabled with no
   // visible explanation.
   useEffect(() => {
-    const validCollectionId = workspace.collections.some((c) => c.id === collectionId) ? collectionId : workspace.collections[0]?.id || "";
+    const validCollectionId = workspace.collections.some((c) => c.id === collectionId)
+      ? collectionId
+      : workspace.collections[0]?.id || "";
     if (validCollectionId !== collectionId) {
       setCollectionId(validCollectionId);
       return; // the next run of this effect (triggered by the collectionId change) picks the request
@@ -463,7 +521,8 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
   const dismissedRunIdRef = useRef<string | null>(null);
   useEffect(() => {
     const off = window.orbit.surge.onProgress((snap) => {
-      if (snap.running) dismissedRunIdRef.current = null; // a genuinely new run started
+      if (snap.running)
+        dismissedRunIdRef.current = null; // a genuinely new run started
       else if (snap.runId === dismissedRunIdRef.current) return; // stale echo of an already-dismissed run
       setSnapshot(snap);
       if (snap.done && !wasDoneRef.current) void window.orbit.surge.history(50).then(setHistory);
@@ -480,7 +539,9 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
   // window.confirm()) — a native dialog on Windows can leave the app window's input silently
   // broken afterward (mouse clicks stop registering even though the window still looks and
   // otherwise behaves normally), which is a bad trade for a one-off safety check.
-  const [pendingConfirm, setPendingConfirm] = useState<{ config: SurgeRunConfig; message: string } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{ config: SurgeRunConfig; message: string } | null>(
+    null
+  );
 
   async function launch(clamped: SurgeRunConfig) {
     setPendingConfirm(null);
@@ -590,7 +651,11 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
         : format === "json"
           ? surgeReportJson(run, generator)
           : serializeReport(buildReportDocument([run], generator));
-    const result = await window.orbit.surge.exportReport({ fileName: suggestedReportFileName(run, format), content, format });
+    const result = await window.orbit.surge.exportReport({
+      fileName: suggestedReportFileName(run, format),
+      content,
+      format
+    });
     if (result.canceled) return;
     if (!result.ok) {
       notify(result.error || "Could not export the report.", "error");
@@ -648,10 +713,20 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
           <span className="pls-sub">Local load &amp; stress testing</span>
         </div>
         <div className="beacon-views" role="tablist" aria-label="Surge view">
-          <button role="tab" aria-selected={view === "run"} className={view === "run" ? "on" : ""} onClick={() => setView("run")}>
+          <button
+            role="tab"
+            aria-selected={view === "run"}
+            className={view === "run" ? "on" : ""}
+            onClick={() => setView("run")}
+          >
             <Play size={13} /> Run
           </button>
-          <button role="tab" aria-selected={view === "history"} className={view === "history" ? "on" : ""} onClick={() => setView("history")}>
+          <button
+            role="tab"
+            aria-selected={view === "history"}
+            className={view === "history" ? "on" : ""}
+            onClick={() => setView("history")}
+          >
             <History size={13} /> History
           </button>
         </div>
@@ -793,24 +868,49 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
                   <div className="pls-grid2">
                     <label className="pls-field">
                       Virtual users (up to {caps.maxVUs})
-                      <input type="number" min={1} max={caps.maxVUs} value={vus} onChange={(e) => setVus(Number(e.target.value) || 1)} />
+                      <input
+                        type="number"
+                        min={1}
+                        max={caps.maxVUs}
+                        value={vus}
+                        onChange={(e) => setVus(Number(e.target.value) || 1)}
+                      />
                     </label>
                     <label className="pls-field">
                       Ramp-up, seconds (optional)
-                      <input type="number" min={0} value={rampSec} onChange={(e) => setRampSec(Number(e.target.value) || 0)} />
+                      <input
+                        type="number"
+                        min={0}
+                        value={rampSec}
+                        onChange={(e) => setRampSec(Number(e.target.value) || 0)}
+                      />
                     </label>
                   </div>
 
                   <div className="surge-stopmode">
                     <label>
-                      <input type="radio" checked={stopMode === "duration"} onChange={() => setStopMode("duration")} /> Run for a duration
+                      <input
+                        type="radio"
+                        checked={stopMode === "duration"}
+                        onChange={() => setStopMode("duration")}
+                      />{" "}
+                      Run for a duration
                     </label>
                     <label>
-                      <input type="radio" checked={stopMode === "count"} onChange={() => setStopMode("count")} /> Run a fixed number of requests
+                      <input
+                        type="radio"
+                        checked={stopMode === "count"}
+                        onChange={() => setStopMode("count")}
+                      />{" "}
+                      Run a fixed number of requests
                     </label>
                     <label>
-                      <input type="radio" checked={stopMode === "iterations"} onChange={() => setStopMode("iterations")} /> Each user fires a fixed
-                      number of times
+                      <input
+                        type="radio"
+                        checked={stopMode === "iterations"}
+                        onChange={() => setStopMode("iterations")}
+                      />{" "}
+                      Each user fires a fixed number of times
                     </label>
                   </div>
                   {stopMode === "duration" ? (
@@ -827,12 +927,22 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
                   ) : stopMode === "count" ? (
                     <label className="pls-field">
                       Request count
-                      <input type="number" min={1} value={requestCount} onChange={(e) => setRequestCount(Number(e.target.value) || 1)} />
+                      <input
+                        type="number"
+                        min={1}
+                        value={requestCount}
+                        onChange={(e) => setRequestCount(Number(e.target.value) || 1)}
+                      />
                     </label>
                   ) : (
                     <label className="pls-field">
                       Iterations per user
-                      <input type="number" min={1} value={iterations} onChange={(e) => setIterations(Number(e.target.value) || 1)} />
+                      <input
+                        type="number"
+                        min={1}
+                        value={iterations}
+                        onChange={(e) => setIterations(Number(e.target.value) || 1)}
+                      />
                       <span className="surge-field-hint">
                         {iterations === 1
                           ? `One wave: all ${vus} user${vus === 1 ? "" : "s"} fire once, at the same moment${rampSec ? `, spread over the ${rampSec}s ramp-up` : ""}. ${vus} request${vus === 1 ? "" : "s"} total.`
@@ -842,8 +952,8 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
                   )}
 
                   <p className="surge-caps-note">
-                    Up to {caps.maxVUs} virtual users and {Math.round(caps.maxDurationSec / 60)} min per run — a safety limit that keeps a
-                    local test from turning into an accidental flood.
+                    Up to {caps.maxVUs} virtual users and {Math.round(caps.maxDurationSec / 60)} min per run —
+                    a safety limit that keeps a local test from turning into an accidental flood.
                   </p>
 
                   {pendingConfirm ? (
@@ -855,13 +965,21 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
                         <button className="set-btn" onClick={() => setPendingConfirm(null)}>
                           Cancel
                         </button>
-                        <button className="set-btn danger" disabled={busy} onClick={() => void launch(pendingConfirm.config)}>
+                        <button
+                          className="set-btn danger"
+                          disabled={busy}
+                          onClick={() => void launch(pendingConfirm.config)}
+                        >
                           <Play size={13} /> Start anyway
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <button className="set-btn primary" disabled={busy || !requestId} onClick={() => void start()}>
+                    <button
+                      className="set-btn primary"
+                      disabled={busy || !requestId}
+                      onClick={() => void start()}
+                    >
                       <Play size={14} /> Start Surge
                     </button>
                   )}
@@ -885,7 +1003,8 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
                   {targetRequest && targetPreflight ? (
                     <>
                       <p className="surge-preview-note">
-                        <strong>{vus}</strong> virtual user{vus === 1 ? "" : "s"} will fire this exact request concurrently
+                        <strong>{vus}</strong> virtual user{vus === 1 ? "" : "s"} will fire this exact request
+                        concurrently
                         {stopMode === "duration"
                           ? ` for ${durationSec}s`
                           : stopMode === "count"
@@ -899,7 +1018,10 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
                     </>
                   ) : (
                     <div className="pls-empty small">
-                      <p>Pick a request to preview exactly what Surge will send — URL, headers, and body, with secrets masked — before it fires.</p>
+                      <p>
+                        Pick a request to preview exactly what Surge will send — URL, headers, and body, with
+                        secrets masked — before it fires.
+                      </p>
                     </div>
                   )}
                 </div>
@@ -910,10 +1032,19 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
       ) : (
         <div className="surge-history">
           <div className="pls-dash-actions surge-history-actions">
-            <button className="set-btn slim" title="Open a .otc report someone shared with you" onClick={() => void importReport()}>
+            <button
+              className="set-btn slim"
+              title="Open a .otc report someone shared with you"
+              onClick={() => void importReport()}
+            >
               <Upload size={13} /> Import report
             </button>
-            <button className="icon-btn frame" title="Clear history" disabled={!history.length} onClick={() => void clearHistory()}>
+            <button
+              className="icon-btn frame"
+              title="Clear history"
+              disabled={!history.length}
+              onClick={() => void clearHistory()}
+            >
               <Eraser size={14} />
             </button>
           </div>
@@ -932,7 +1063,9 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
                 <button
                   className="set-btn slim"
                   title="Load this run's settings into the form so you can change them and run it again"
-                  onClick={() => editRun({ runId: openRun.runId, requestId: openRun.requestId, ...openRun.config })}
+                  onClick={() =>
+                    editRun({ runId: openRun.runId, requestId: openRun.requestId, ...openRun.config })
+                  }
                 >
                   <Pencil size={12} /> Edit run
                 </button>
@@ -958,22 +1091,33 @@ export function SurgePage({ workspace, onRunningChange, onEditRequest, notify }:
             </div>
           ) : history.length === 0 ? (
             <div className="pls-empty small">
-              <p>No Surge runs yet — start one from the Run tab, or use Import report to open a .otc report someone shared with you.</p>
+              <p>
+                No Surge runs yet — start one from the Run tab, or use Import report to open a .otc report
+                someone shared with you.
+              </p>
             </div>
           ) : (
             <div className="pls-runs">
               {[...history].reverse().map((r) => (
-                <button className={`pls-run clickable ${r.errors === 0 ? "ok" : "fail"}`} key={r.runId} onClick={() => setOpenRun(r)}>
+                <button
+                  className={`pls-run clickable ${r.errors === 0 ? "ok" : "fail"}`}
+                  key={r.runId}
+                  onClick={() => setOpenRun(r)}
+                >
                   <div className="pls-run-top">
                     {r.errors === 0 ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
                     <span className="pls-run-time">{relativeTime(new Date(r.ts).toISOString())}</span>
                     {r.imported && (
-                      <span className="surge-imported-badge" title={r.imported.from ? `Imported from ${r.imported.from}` : "Imported report"}>
+                      <span
+                        className="surge-imported-badge"
+                        title={r.imported.from ? `Imported from ${r.imported.from}` : "Imported report"}
+                      >
                         <Download size={10} /> Imported
                       </span>
                     )}
                     <span className="pls-run-meta">
-                      {r.requestMethod} {r.requestName} · {r.requestsCompleted} req · {formatRps(r.avgRps)} rps avg
+                      {r.requestMethod} {r.requestName} · {r.requestsCompleted} req · {formatRps(r.avgRps)}{" "}
+                      rps avg
                       {r.errors ? ` · ${r.errors} errors` : ""}
                     </span>
                     <ChevronRight size={14} className="pls-run-chev" />

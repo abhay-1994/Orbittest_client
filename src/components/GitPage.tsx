@@ -17,7 +17,14 @@ import {
   Settings as SettingsIcon,
   UploadCloud
 } from "lucide-react";
-import type { GitCallConfig, GitCommitInfo, GitConfig, GitFileChange, GitStatus, Workspace } from "../vite-env";
+import type {
+  GitCallConfig,
+  GitCommitInfo,
+  GitConfig,
+  GitFileChange,
+  GitStatus,
+  Workspace
+} from "../vite-env";
 import { diffStat, lineDiff, type DiffLine } from "../lib/linediff";
 import { collectionVarReport } from "../lib/collection-vars";
 import { auditUnflaggedSecrets, formatSecretAudit, type SecretAuditScope } from "../lib/variable-audit";
@@ -96,12 +103,15 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
   const patch = (next: Partial<GitConfig>) => setConfig((prev) => ({ ...prev, ...next }));
   const cfg = (): GitCallConfig => ({ ...config });
 
-  const loadHistory = useCallback(async (override?: GitConfig) => {
-    const result = await window.orbit.git.history({ ...(override || config) });
-    if (result.ok) setCommits(result.commits);
-    setHistoryLoaded(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [config]);
+  const loadHistory = useCallback(
+    async (override?: GitConfig) => {
+      const result = await window.orbit.git.history({ ...(override || config) });
+      if (result.ok) setCommits(result.commits);
+      setHistoryLoaded(true);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    },
+    [config]
+  );
 
   const refresh = useCallback(
     async (override?: GitConfig) => {
@@ -123,7 +133,12 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
   }
 
   // Run a git op with a busy guard, then refresh status (and history if a commit may have changed it).
-  async function run(label: string, op: () => Promise<{ ok: boolean; error?: string }>, onOk?: () => void, alsoHistory = false) {
+  async function run(
+    label: string,
+    op: () => Promise<{ ok: boolean; error?: string }>,
+    onOk?: () => void,
+    alsoHistory = false
+  ) {
     setBusy(label);
     try {
       const result = await op();
@@ -205,7 +220,11 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
     if (!config.remoteUrl.trim()) return notify("Set a GitHub repository URL in Settings first.", "error");
     if (!hasToken) return notify("Add a GitHub token in Settings first.", "error");
     if (!confirmSecretAudit()) return;
-    await run("push", () => window.orbit.git.push(cfg()), () => notify(`Pushed to ${config.branch}.`, "success"));
+    await run(
+      "push",
+      () => window.orbit.git.push(cfg()),
+      () => notify(`Pushed to ${config.branch}.`, "success")
+    );
   }
 
   async function commitAndPush() {
@@ -255,19 +274,36 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
 
   function fileRow(file: GitFileChange, kind: "staged" | "unstaged") {
     return (
-      <div key={`${kind}-${file.path}`} className={`git-row k-${file.state} ${selectedFile === file.path ? "active" : ""}`}>
+      <div
+        key={`${kind}-${file.path}`}
+        className={`git-row k-${file.state} ${selectedFile === file.path ? "active" : ""}`}
+      >
         <span className="git-row-state" title={file.state}>
           {STATE_LABEL[file.state] || "?"}
         </span>
-        <button className="git-row-path" title={`View diff · ${file.path}`} onClick={() => void openDiff(file.path)}>
+        <button
+          className="git-row-path"
+          title={`View diff · ${file.path}`}
+          onClick={() => void openDiff(file.path)}
+        >
           {file.path}
         </button>
         {kind === "unstaged" ? (
-          <button className="git-row-btn" title="Stage" disabled={loading} onClick={() => void stageOne(file.path)}>
+          <button
+            className="git-row-btn"
+            title="Stage"
+            disabled={loading}
+            onClick={() => void stageOne(file.path)}
+          >
             <Plus size={14} />
           </button>
         ) : (
-          <button className="git-row-btn" title="Unstage" disabled={loading} onClick={() => void unstageOne(file.path)}>
+          <button
+            className="git-row-btn"
+            title="Unstage"
+            disabled={loading}
+            onClick={() => void unstageOne(file.path)}
+          >
             <Minus size={14} />
           </button>
         )}
@@ -377,10 +413,20 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
                   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void commit();
                 }}
               />
-              <button className="set-btn" disabled={loading || !staged.length} onClick={() => void commit()} title="Commit staged changes">
+              <button
+                className="set-btn"
+                disabled={loading || !staged.length}
+                onClick={() => void commit()}
+                title="Commit staged changes"
+              >
                 <Check size={14} /> Commit
               </button>
-              <button className="set-btn" disabled={loading || !configured} onClick={() => void push()} title="Push to GitHub">
+              <button
+                className="set-btn"
+                disabled={loading || !configured}
+                onClick={() => void push()}
+                title="Push to GitHub"
+              >
                 <UploadCloud size={14} className={busy === "push" ? "spin" : ""} /> Push
               </button>
               <button
@@ -403,7 +449,11 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
               )}
             </div>
             <div className="git-group-list">
-              {staged.length ? staged.map((file) => fileRow(file, "staged")) : <div className="git-group-empty">No staged changes</div>}
+              {staged.length ? (
+                staged.map((file) => fileRow(file, "staged"))
+              ) : (
+                <div className="git-group-empty">No staged changes</div>
+              )}
             </div>
 
             <div className="git-group-head">
@@ -419,7 +469,9 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
               {unstaged.length ? (
                 unstaged.map((file) => fileRow(file, "unstaged"))
               ) : (
-                <div className="git-group-empty">{loading ? "Working…" : "No changes — your workspace matches the last commit."}</div>
+                <div className="git-group-empty">
+                  {loading ? "Working…" : "No changes — your workspace matches the last commit."}
+                </div>
               )}
             </div>
 
@@ -454,7 +506,9 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
               ))}
             </div>
           ) : (
-            <div className="git-group-empty">{historyLoaded ? "No commits yet — commit your first change in the Changes tab." : "Loading…"}</div>
+            <div className="git-group-empty">
+              {historyLoaded ? "No commits yet — commit your first change in the Changes tab." : "Loading…"}
+            </div>
           )}
         </div>
       )}
@@ -480,7 +534,9 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
                     <Satellite size={14} className="git-col-icon" />
                     <span className="git-col-name">{collection.name}</span>
                     <span className="git-col-chip">{collection.requests.length} requests</span>
-                    {report.collectionVars.length > 0 && <span className="git-col-chip">{report.collectionVars.length} vars</span>}
+                    {report.collectionVars.length > 0 && (
+                      <span className="git-col-chip">{report.collectionVars.length} vars</span>
+                    )}
                     <button
                       className="set-btn primary git-col-push"
                       disabled={loading || !configured}
@@ -501,7 +557,9 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
                           {report.collectionVars.map((v) => (
                             <div key={v.id} className="git-var-row">
                               <code className="git-var-key">{v.key}</code>
-                              <span className="git-var-val">{v.secret ? "••••••" : truncate(v.value || "")}</span>
+                              <span className="git-var-val">
+                                {v.secret ? "••••••" : truncate(v.value || "")}
+                              </span>
                               <span className="git-scope c">Collection</span>
                             </div>
                           ))}
@@ -518,8 +576,13 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
                             return (
                               <div key={u.name} className="git-var-row">
                                 <code className="git-var-key">{`{{${u.name}}}`}</code>
-                                <span className="git-var-val">{u.secret ? "••••••" : u.value ? truncate(u.value) : ""}</span>
-                                <span className={`git-scope ${tag.cls}`} title={u.scope ? "" : "Not defined in any scope"}>
+                                <span className="git-var-val">
+                                  {u.secret ? "••••••" : u.value ? truncate(u.value) : ""}
+                                </span>
+                                <span
+                                  className={`git-scope ${tag.cls}`}
+                                  title={u.scope ? "" : "Not defined in any scope"}
+                                >
                                   {tag.label}
                                 </span>
                               </div>
@@ -535,10 +598,12 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
                           <input
                             type="checkbox"
                             checked={shared}
-                            onChange={(event) => setIncludeShared((prev) => ({ ...prev, [collection.id]: event.target.checked }))}
+                            onChange={(event) =>
+                              setIncludeShared((prev) => ({ ...prev, [collection.id]: event.target.checked }))
+                            }
                           />
-                          Also push shared <code>environments.json</code> &amp; <code>globals.json</code> (holds the Environment/Global
-                          variable values this collection uses)
+                          Also push shared <code>environments.json</code> &amp; <code>globals.json</code>{" "}
+                          (holds the Environment/Global variable values this collection uses)
                         </label>
                       )}
                     </div>

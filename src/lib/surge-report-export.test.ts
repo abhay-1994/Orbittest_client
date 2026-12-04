@@ -30,23 +30,39 @@ const run = (patch: Partial<SurgeRunSummary> = {}): SurgeRunSummary => ({
 
 describe("describeLoadShape", () => {
   it("describes each stop mode the way the person who configured it would", () => {
-    expect(describeLoadShape({ vus: 50, durationSec: 30, requestCount: 0, iterations: 0, rampSec: 0 })).toBe("50 virtual users, running for 30s");
+    expect(describeLoadShape({ vus: 50, durationSec: 30, requestCount: 0, iterations: 0, rampSec: 0 })).toBe(
+      "50 virtual users, running for 30s"
+    );
     expect(describeLoadShape({ vus: 10, durationSec: 0, requestCount: 500, iterations: 0, rampSec: 0 })).toBe(
       "10 virtual users, 500 requests in total across all of them"
     );
-    expect(describeLoadShape({ vus: 50, durationSec: 0, requestCount: 0, iterations: 1, rampSec: 0 })).toMatch(/each firing once at the same moment/);
-    expect(describeLoadShape({ vus: 5, durationSec: 0, requestCount: 0, iterations: 4, rampSec: 0 })).toBe("5 virtual users, each firing 4 times");
+    expect(
+      describeLoadShape({ vus: 50, durationSec: 0, requestCount: 0, iterations: 1, rampSec: 0 })
+    ).toMatch(/each firing once at the same moment/);
+    expect(describeLoadShape({ vus: 5, durationSec: 0, requestCount: 0, iterations: 4, rampSec: 0 })).toBe(
+      "5 virtual users, each firing 4 times"
+    );
   });
 
   it("mentions ramp-up only when there is one", () => {
-    expect(describeLoadShape({ vus: 4, durationSec: 10, requestCount: 0, iterations: 0, rampSec: 3 })).toMatch(/ramped up over 3s/);
-    expect(describeLoadShape({ vus: 4, durationSec: 10, requestCount: 0, iterations: 0, rampSec: 0 })).not.toMatch(/ramp/);
+    expect(
+      describeLoadShape({ vus: 4, durationSec: 10, requestCount: 0, iterations: 0, rampSec: 3 })
+    ).toMatch(/ramped up over 3s/);
+    expect(
+      describeLoadShape({ vus: 4, durationSec: 10, requestCount: 0, iterations: 0, rampSec: 0 })
+    ).not.toMatch(/ramp/);
   });
 });
 
 describe("buildJsonReport", () => {
   it("precomputes the totals a consumer would otherwise have to derive", () => {
-    const report = buildJsonReport(run({ requestsCompleted: 100, errors: 4, statusCounts: { "2xx": 80, "3xx": 0, "4xx": 6, "5xx": 10, err: 4 } }));
+    const report = buildJsonReport(
+      run({
+        requestsCompleted: 100,
+        errors: 4,
+        statusCounts: { "2xx": 80, "3xx": 0, "4xx": 6, "5xx": 10, err: 4 }
+      })
+    );
     expect(report.totals.succeeded).toBe(80);
     expect(report.totals.failed).toBe(20);
     expect(report.totals.failedPct).toBe(20);
@@ -69,26 +85,36 @@ describe("buildJsonReport", () => {
   });
 
   it("explains how the run ended in words, not just an enum", () => {
-    expect(buildJsonReport(run({ stopReason: "iterations" })).run.stopReasonText).toMatch(/finished its iterations/);
+    expect(buildJsonReport(run({ stopReason: "iterations" })).run.stopReasonText).toMatch(
+      /finished its iterations/
+    );
     expect(buildJsonReport(run({ stopReason: "manual" })).run.stopReasonText).toMatch(/by hand/);
   });
 
   it("nulls out the stop modes that were not used, so the active one is unambiguous", () => {
-    const config = buildJsonReport(run({ config: { vus: 3, durationSec: 0, requestCount: 0, iterations: 2, rampSec: 0 } })).run.config;
+    const config = buildJsonReport(
+      run({ config: { vus: 3, durationSec: 0, requestCount: 0, iterations: 2, rampSec: 0 } })
+    ).run.config;
     expect(config.iterationsPerUser).toBe(2);
     expect(config.durationSec).toBeNull();
     expect(config.totalRequestCount).toBeNull();
   });
 
   it("masks query values, exactly like the .otc export", () => {
-    const report = buildJsonReport(run({ requestUrl: "https://api.example.com/checkout?api_key=live_sk_9f3a2b" }));
+    const report = buildJsonReport(
+      run({ requestUrl: "https://api.example.com/checkout?api_key=live_sk_9f3a2b" })
+    );
     expect(report.request.url).toBe("https://api.example.com/checkout?api_key=***");
-    expect(surgeReportJson(run({ requestUrl: "https://api.example.com/x?k=live_sk_9f3a2b" }))).not.toContain("live_sk_9f3a2b");
+    expect(surgeReportJson(run({ requestUrl: "https://api.example.com/x?k=live_sk_9f3a2b" }))).not.toContain(
+      "live_sk_9f3a2b"
+    );
   });
 
   it("serializes as valid, re-parseable JSON", () => {
     expect(() => JSON.parse(surgeReportJson(run(), "Orbittest_Client 1.2.0"))).not.toThrow();
-    expect(JSON.parse(surgeReportJson(run(), "Orbittest_Client 1.2.0")).generator).toBe("Orbittest_Client 1.2.0");
+    expect(JSON.parse(surgeReportJson(run(), "Orbittest_Client 1.2.0")).generator).toBe(
+      "Orbittest_Client 1.2.0"
+    );
   });
 
   it("reports no breaking point for a run too short to analyse", () => {
@@ -113,7 +139,14 @@ describe("surgeReportHtml", () => {
     expect(html).not.toMatch(/src\s*=\s*["']https?:/i);
     expect(html).not.toMatch(/@import/i);
     // The footer link is the one external URL, and it is a link to click, not a resource to load.
-    expect(html.match(/https?:\/\//g)?.every((m) => html.includes(`href="${m}`) || html.includes("orbittest.dev") || html.includes("api.example.com"))).toBe(true);
+    expect(
+      html
+        .match(/https?:\/\//g)
+        ?.every(
+          (m) =>
+            html.includes(`href="${m}`) || html.includes("orbittest.dev") || html.includes("api.example.com")
+        )
+    ).toBe(true);
   });
 
   it("explains the jargon instead of assuming the reader knows it", () => {
@@ -148,21 +181,27 @@ describe("surgeReportHtml", () => {
   });
 
   it("masks query values in the rendered URL", () => {
-    const masked = surgeReportHtml(run({ requestUrl: "https://api.example.com/checkout?api_key=live_sk_9f3a2b" }));
+    const masked = surgeReportHtml(
+      run({ requestUrl: "https://api.example.com/checkout?api_key=live_sk_9f3a2b" })
+    );
     expect(masked).not.toContain("live_sk_9f3a2b");
     expect(masked).toContain("api_key=***");
   });
 
   it("spells out that a 4xx/5xx run is not the same as a low error rate", () => {
-    const bad = surgeReportHtml(run({ errors: 0, statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 1000, err: 0 } }));
+    const bad = surgeReportHtml(
+      run({ errors: 0, statusCounts: { "2xx": 0, "3xx": 0, "4xx": 0, "5xx": 1000, err: 0 } })
+    );
     expect(bad).toMatch(/5xx server error/);
     expect(bad).toMatch(/did not actually work/);
   });
 
   it("names the load shape so a reader knows what was actually run", () => {
-    expect(surgeReportHtml(run({ config: { vus: 50, durationSec: 0, requestCount: 0, iterations: 1, rampSec: 0 } }))).toMatch(
-      /each firing once at the same moment/
-    );
+    expect(
+      surgeReportHtml(
+        run({ config: { vus: 50, durationSec: 0, requestCount: 0, iterations: 1, rampSec: 0 } })
+      )
+    ).toMatch(/each firing once at the same moment/);
   });
 });
 

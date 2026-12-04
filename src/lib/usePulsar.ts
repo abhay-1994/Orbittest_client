@@ -37,7 +37,8 @@ export function usePulsar(workspace: Workspace | null): PulsarRuntime {
     runningRef.current.add(pulsar.id);
     setStatus((prev) => ({ ...prev, [pulsar.id]: { ...statusOf(prev, pulsar.id), running: true } }));
 
-    const send: PulsarSend = (request, environment) => window.orbit.api.send(id("pulsar"), request, environment);
+    const send: PulsarSend = (request, environment) =>
+      window.orbit.api.send(id("pulsar"), request, environment);
     try {
       // Data-driven monitor: load the file and run once per row.
       let rows: DatasetRow[] | undefined;
@@ -57,7 +58,11 @@ export function usePulsar(workspace: Workspace | null): PulsarRuntime {
         const detail = alert.reasons.join(" · ");
         for (const channel of pulsar.alerts.channels) {
           if (channel.kind === "desktop") {
-            void window.orbit.pulsar.notify({ title: `Pulsar — ${pulsar.name}`, body: detail, pulsarId: pulsar.id });
+            void window.orbit.pulsar.notify({
+              title: `Pulsar — ${pulsar.name}`,
+              body: detail,
+              pulsarId: pulsar.id
+            });
           } else if (channel.kind === "webhook" && channel.url) {
             void window.orbit.pulsar.webhook(channel.url, `🛰️ *Pulsar alert — ${pulsar.name}*\n${detail}`);
           }
@@ -65,7 +70,12 @@ export function usePulsar(workspace: Workspace | null): PulsarRuntime {
       }
       setStatus((prev) => ({
         ...prev,
-        [pulsar.id]: { running: false, lastRunAt: run.ts, lastOk: run.ok, nextRunAt: Date.now() + pulsar.schedule.everyMs }
+        [pulsar.id]: {
+          running: false,
+          lastRunAt: run.ts,
+          lastOk: run.ok,
+          nextRunAt: Date.now() + pulsar.schedule.everyMs
+        }
       }));
     } catch {
       setStatus((prev) => ({ ...prev, [pulsar.id]: { ...statusOf(prev, pulsar.id), running: false } }));
@@ -89,7 +99,10 @@ export function usePulsar(workspace: Workspace | null): PulsarRuntime {
   useEffect(() => {
     const live = (workspaceRef.current?.pulsars || []).filter((p) => p.schedule.enabled);
     const timers = live.map((p) => {
-      setStatus((prev) => ({ ...prev, [p.id]: { ...statusOf(prev, p.id), nextRunAt: Date.now() + p.schedule.everyMs } }));
+      setStatus((prev) => ({
+        ...prev,
+        [p.id]: { ...statusOf(prev, p.id), nextRunAt: Date.now() + p.schedule.everyMs }
+      }));
       return window.setInterval(() => void runOne(p), Math.max(60_000, p.schedule.everyMs));
     });
     return () => timers.forEach((t) => window.clearInterval(t));

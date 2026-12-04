@@ -65,11 +65,17 @@ describe("analyzePreflight", () => {
       env,
       variables
     );
-    expect(result.findings.some((f) => f.severity === "danger" && f.message.includes("{{apiKey}}"))).toBe(true);
+    expect(result.findings.some((f) => f.severity === "danger" && f.message.includes("{{apiKey}}"))).toBe(
+      true
+    );
   });
 
   it("flags a literal secret-shaped value pasted directly into the URL", () => {
-    const result = analyzePreflight(baseRequest({ url: "https://api.example.test/x?token=AKIAABCDEFGHIJKLMNOP" }), env, variables);
+    const result = analyzePreflight(
+      baseRequest({ url: "https://api.example.test/x?token=AKIAABCDEFGHIJKLMNOP" }),
+      env,
+      variables
+    );
     expect(result.findings.some((f) => f.severity === "danger" && f.message.includes("AWS"))).toBe(true);
   });
 
@@ -84,13 +90,21 @@ describe("analyzePreflight", () => {
   });
 
   it("marks Authorization as secret for bearer auth even without a secret variable", () => {
-    const result = analyzePreflight(baseRequest({ auth: { type: "bearer", token: "raw-token-not-a-variable" } }), env, variables);
+    const result = analyzePreflight(
+      baseRequest({ auth: { type: "bearer", token: "raw-token-not-a-variable" } }),
+      env,
+      variables
+    );
     expect(result.secretHeaderKeys.has("Authorization")).toBe(true);
     expect(result.resolved.headers).toContainEqual(["Authorization", "Bearer raw-token-not-a-variable"]);
   });
 
   it("marks Authorization as secret for basic auth", () => {
-    const result = analyzePreflight(baseRequest({ auth: { type: "basic", username: "u", password: "p" } }), env, variables);
+    const result = analyzePreflight(
+      baseRequest({ auth: { type: "basic", username: "u", password: "p" } }),
+      env,
+      variables
+    );
     expect(result.secretHeaderKeys.has("Authorization")).toBe(true);
   });
 
@@ -109,7 +123,9 @@ describe("analyzePreflight", () => {
     );
     expect(asQuery.secretHeaderKeys.size).toBe(0);
     // Sending the api key via query is exactly the case the URL-secret finding should catch.
-    expect(asQuery.findings.some((f) => f.severity === "danger" && f.message.includes("{{apiKey}}"))).toBe(true);
+    expect(asQuery.findings.some((f) => f.severity === "danger" && f.message.includes("{{apiKey}}"))).toBe(
+      true
+    );
   });
 
   it("flags a JSON body that references a secret variable", () => {
@@ -122,7 +138,11 @@ describe("analyzePreflight", () => {
   });
 
   it("does not flag a JSON body with no secret reference", () => {
-    const result = analyzePreflight(baseRequest({ bodyType: "json", body: '{"userId": "{{userId}}"}' }), env, variables);
+    const result = analyzePreflight(
+      baseRequest({ bodyType: "json", body: '{"userId": "{{userId}}"}' }),
+      env,
+      variables
+    );
     expect(result.bodyHasSecret).toBe(false);
   });
 
@@ -137,7 +157,10 @@ describe("analyzePreflight", () => {
 
   it("flags a GraphQL variables block that references a secret variable", () => {
     const result = analyzePreflight(
-      baseRequest({ bodyType: "graphql", graphql: { query: "query { me }", variables: '{"key": "{{apiKey}}"}' } }),
+      baseRequest({
+        bodyType: "graphql",
+        graphql: { query: "query { me }", variables: '{"key": "{{apiKey}}"}' }
+      }),
       env,
       variables
     );

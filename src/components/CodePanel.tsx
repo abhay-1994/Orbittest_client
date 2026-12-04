@@ -47,14 +47,22 @@ export function CodePanel(props: Props) {
         <div className="code-tabs">
           <span className="code-tabs-label">Code</span>
           {targets.map((item) => (
-            <button key={item.id} className={`code-tab ${target === item.id ? "active" : ""}`} onClick={() => setTarget(item.id)}>
+            <button
+              key={item.id}
+              className={`code-tab ${target === item.id ? "active" : ""}`}
+              onClick={() => setTarget(item.id)}
+            >
               {item.label}
             </button>
           ))}
           <button className="icon-btn" title="Copy snippet" onClick={copyCode}>
             <Copy size={13} />
           </button>
-          <button className="icon-btn" title={props.collapsed ? "Expand code panel" : "Collapse code panel"} onClick={props.onToggleCollapsed}>
+          <button
+            className="icon-btn"
+            title={props.collapsed ? "Expand code panel" : "Collapse code panel"}
+            onClick={props.onToggleCollapsed}
+          >
             {props.collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
           </button>
         </div>

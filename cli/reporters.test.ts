@@ -45,7 +45,7 @@ describe("junitReport", () => {
     const xml = junitReport(report);
     expect(xml).toContain('<testsuites tests="2" failures="1" errors="0"');
     expect(xml).toContain('<testcase classname="Smoke/Users/Get User" name="status is 200" time="0"/>');
-    expect(xml).toContain("<failure message=\"expected 200 to be 500\"/>");
+    expect(xml).toContain('<failure message="expected 200 to be 500"/>');
   });
 
   it("uses the Collection/Folder/Request path as classname, omitting a missing folder", () => {
@@ -69,7 +69,9 @@ describe("junitReport", () => {
   it("escapes XML-special characters", () => {
     const xml = junitReport({
       ...report,
-      requests: [{ ...report.requests[0], assertions: [{ name: "a < b & c", passed: false, error: '"quote"' }] }]
+      requests: [
+        { ...report.requests[0], assertions: [{ name: "a < b & c", passed: false, error: '"quote"' }] }
+      ]
     });
     expect(xml).toContain("a &lt; b &amp; c");
     expect(xml).toContain("&quot;quote&quot;");

@@ -36,7 +36,9 @@ export type SurgeReportDocument = {
   runs: SurgeRunSummary[];
 };
 
-export type ParseReportResult = { ok: true; doc: SurgeReportDocument; runs: SurgeRunSummary[] } | { ok: false; error: string };
+export type ParseReportResult =
+  | { ok: true; doc: SurgeReportDocument; runs: SurgeRunSummary[] }
+  | { ok: false; error: string };
 
 export const REDACTED = "***";
 
@@ -65,7 +67,9 @@ export function redactUrlForSharing(url: string): string {
   const keys = [...parsed.searchParams.keys()];
   // Built by hand rather than via URLSearchParams, which would percent-encode the mask itself
   // (`%2A%2A%2A`) and collapse repeated keys.
-  parsed.search = keys.length ? `?${keys.map((key) => `${encodeURIComponent(key)}=${REDACTED}`).join("&")}` : "";
+  parsed.search = keys.length
+    ? `?${keys.map((key) => `${encodeURIComponent(key)}=${REDACTED}`).join("&")}`
+    : "";
   parsed.hash = "";
   return parsed.toString();
 }
@@ -113,16 +117,31 @@ export function suggestedReportFileName(
   return `surge-report-${method}-${name}-${stamp(run.ts)}.${extension}`;
 }
 
-const NUM = (value: unknown, fallback = 0): number => (Number.isFinite(Number(value)) ? Number(value) : fallback);
+const NUM = (value: unknown, fallback = 0): number =>
+  Number.isFinite(Number(value)) ? Number(value) : fallback;
 
 function normalizeLatency(value: unknown): SurgeRunSummary["latency"] {
   const l = (value || {}) as Record<string, unknown>;
-  return { p50: NUM(l.p50), p90: NUM(l.p90), p95: NUM(l.p95), p99: NUM(l.p99), min: NUM(l.min), max: NUM(l.max), avg: NUM(l.avg) };
+  return {
+    p50: NUM(l.p50),
+    p90: NUM(l.p90),
+    p95: NUM(l.p95),
+    p99: NUM(l.p99),
+    min: NUM(l.min),
+    max: NUM(l.max),
+    avg: NUM(l.avg)
+  };
 }
 
 function normalizeStatusCounts(value: unknown): SurgeRunSummary["statusCounts"] {
   const s = (value || {}) as Record<string, unknown>;
-  return { "2xx": NUM(s["2xx"]), "3xx": NUM(s["3xx"]), "4xx": NUM(s["4xx"]), "5xx": NUM(s["5xx"]), err: NUM(s.err) };
+  return {
+    "2xx": NUM(s["2xx"]),
+    "3xx": NUM(s["3xx"]),
+    "4xx": NUM(s["4xx"]),
+    "5xx": NUM(s["5xx"]),
+    err: NUM(s.err)
+  };
 }
 
 /**
@@ -139,7 +158,9 @@ function normalizeRun(value: unknown): SurgeRunSummary | null {
 
   const config = (r.config || {}) as Record<string, unknown>;
   const histogram = (r.latencyHistogram || {}) as Record<string, unknown>;
-  const stopReason = STOP_REASONS.includes(r.stopReason as SurgeStopReason) ? (r.stopReason as SurgeStopReason) : "duration";
+  const stopReason = STOP_REASONS.includes(r.stopReason as SurgeStopReason)
+    ? (r.stopReason as SurgeStopReason)
+    : "duration";
   return {
     runId: r.runId,
     ts: Number(r.ts),
@@ -163,7 +184,12 @@ function normalizeRun(value: unknown): SurgeRunSummary | null {
     },
     statusCounts: normalizeStatusCounts(r.statusCounts),
     series: Array.isArray(r.series)
-      ? r.series.map((p: Record<string, unknown> | null) => ({ t: NUM(p?.t), rps: NUM(p?.rps), p95: NUM(p?.p95), errors: NUM(p?.errors) }))
+      ? r.series.map((p: Record<string, unknown> | null) => ({
+          t: NUM(p?.t),
+          rps: NUM(p?.rps),
+          p95: NUM(p?.p95),
+          errors: NUM(p?.errors)
+        }))
       : [],
     stopReason,
     requestId: typeof r.requestId === "string" ? r.requestId : "",
@@ -182,29 +208,48 @@ export function parseReportDocument(raw: string): ParseReportResult {
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return { ok: false, error: "That file isn't a readable Orbittest report — it couldn't be parsed as JSON." };
+    return {
+      ok: false,
+      error: "That file isn't a readable Orbittest report — it couldn't be parsed as JSON."
+    };
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { ok: false, error: "That file isn't an Orbittest report." };
   }
   const doc = parsed as Record<string, unknown>;
   if (doc.format !== OTC_FORMAT) {
-    return { ok: false, error: "That file isn't a Surge report. Orbittest reports start with a format marker this file doesn't have." };
+    return {
+      ok: false,
+      error:
+        "That file isn't a Surge report. Orbittest reports start with a format marker this file doesn't have."
+    };
   }
   const version = NUM(doc.version, 0);
   if (version > OTC_VERSION) {
-    return { ok: false, error: `This report was written by a newer version of Orbittest (report format v${version}). Update the app to open it.` };
+    return {
+      ok: false,
+      error: `This report was written by a newer version of Orbittest (report format v${version}). Update the app to open it.`
+    };
   }
   if (!Array.isArray(doc.runs)) {
     return { ok: false, error: "That report is missing its runs." };
   }
   const runs = doc.runs.map(normalizeRun).filter((run): run is SurgeRunSummary => run !== null);
   if (!runs.length) {
-    return { ok: false, error: "That report contains no readable runs — the file may be truncated or edited." };
+    return {
+      ok: false,
+      error: "That report contains no readable runs — the file may be truncated or edited."
+    };
   }
   return {
     ok: true,
-    doc: { format: OTC_FORMAT, version, exportedAt: NUM(doc.exportedAt, Date.now()), generator: typeof doc.generator === "string" ? doc.generator : undefined, runs },
+    doc: {
+      format: OTC_FORMAT,
+      version,
+      exportedAt: NUM(doc.exportedAt, Date.now()),
+      generator: typeof doc.generator === "string" ? doc.generator : undefined,
+      runs
+    },
     runs
   };
 }

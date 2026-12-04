@@ -27,7 +27,8 @@ export type SessionDiff = {
   unchanged: number;
 };
 
-const ID_SEG = /^(\d+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{24})$/;
+const ID_SEG =
+  /^(\d+|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{24})$/;
 
 export function endpointKey(method: string, path: string): string {
   const norm = (path || "/")

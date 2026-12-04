@@ -12,7 +12,10 @@ export function lineDiff(before: string, after: string): DiffLine[] {
   const b = after ? after.split("\n") : [];
   if (!a.length && !b.length) return [];
   if (a.length + b.length > MAX_LINES) {
-    return [...a.map((text) => ({ type: "del" as const, text })), ...b.map((text) => ({ type: "add" as const, text }))];
+    return [
+      ...a.map((text) => ({ type: "del" as const, text })),
+      ...b.map((text) => ({ type: "add" as const, text }))
+    ];
   }
 
   const m = a.length;

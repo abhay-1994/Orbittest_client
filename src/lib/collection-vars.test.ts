@@ -24,7 +24,13 @@ const workspace: Workspace = {
   activeEnvironmentId: "env-1",
   globals: [{ id: "g1", key: "apiKey", value: "secret", enabled: true }],
   collections: [],
-  environments: [{ id: "env-1", name: "Local", variables: [{ id: "e1", key: "baseUrl", value: "https://x", enabled: true }] }],
+  environments: [
+    {
+      id: "env-1",
+      name: "Local",
+      variables: [{ id: "e1", key: "baseUrl", value: "https://x", enabled: true }]
+    }
+  ],
   history: [],
   createdAt: "",
   updatedAt: ""
@@ -53,7 +59,10 @@ describe("collectionVarReport", () => {
       name: "Alpha",
       variables: [{ id: "v1", key: "token", value: "abc", enabled: true }],
       requests: [
-        req({ url: "{{baseUrl}}/users", headers: [{ id: "h", key: "Authorization", value: "Bearer {{token}}", enabled: true }] }),
+        req({
+          url: "{{baseUrl}}/users",
+          headers: [{ id: "h", key: "Authorization", value: "Bearer {{token}}", enabled: true }]
+        }),
         req({ url: "{{baseUrl}}/keys", body: '{"k":"{{apiKey}}","missing":"{{nope}}"}' })
       ]
     };
@@ -73,7 +82,9 @@ describe("collectionVarReport", () => {
       id: "c2",
       name: "B",
       variables: [{ id: "v", key: "token", value: "t", enabled: true }],
-      requests: [req({ url: "https://x", headers: [{ id: "h", key: "A", value: "{{token}}", enabled: true }] })]
+      requests: [
+        req({ url: "https://x", headers: [{ id: "h", key: "A", value: "{{token}}", enabled: true }] })
+      ]
     };
     expect(collectionVarReport(workspace, usesEnv, environment).usesShared).toBe(true);
     expect(collectionVarReport(workspace, noShared, environment).usesShared).toBe(false);
@@ -88,7 +99,12 @@ describe("collectionVarReport", () => {
       id: "c1",
       name: "A",
       variables: [],
-      requests: [req({ url: "{{baseUrl}}/x?id={{$randomUUID}}", headers: [{ id: "h", key: "K", value: "{{apiKey}}", enabled: true }] })]
+      requests: [
+        req({
+          url: "{{baseUrl}}/x?id={{$randomUUID}}",
+          headers: [{ id: "h", key: "K", value: "{{apiKey}}", enabled: true }]
+        })
+      ]
     };
     const report = collectionVarReport(ws, collection, environment);
     const apiKey = report.used.find((u) => u.name === "apiKey");

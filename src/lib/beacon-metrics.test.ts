@@ -279,7 +279,11 @@ describe("entityGroups / rowInScope", () => {
   });
 
   it("groups by exact host when in host mode and strips ports", () => {
-    const rows = [row({ host: "api.stripe.com:443" }), row({ host: "api.stripe.com" }), row({ host: "cdn.stripe.com" })];
+    const rows = [
+      row({ host: "api.stripe.com:443" }),
+      row({ host: "api.stripe.com" }),
+      row({ host: "cdn.stripe.com" })
+    ];
     const groups = entityGroups(rows, "host");
     expect(groups.find((g) => g.key === "api.stripe.com")?.count).toBe(2);
     expect(groups.find((g) => g.key === "cdn.stripe.com")?.count).toBe(1);

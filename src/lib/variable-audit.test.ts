@@ -15,7 +15,11 @@ function ws() {
   return {
     globals: [row("apiKey", "abc123def456ghi789"), row("apiVersion", "v1")],
     environments: [
-      { id: "env-1", name: "Dev", variables: [row("token", JWT), row("baseUrl", "https://api.example.test")] },
+      {
+        id: "env-1",
+        name: "Dev",
+        variables: [row("token", JWT), row("baseUrl", "https://api.example.test")]
+      },
       { id: "env-2", name: "Prod", variables: [row("password", "hunter2-hunter2-hunter2", { secret: true })] }
     ],
     collections: [

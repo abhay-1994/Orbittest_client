@@ -60,7 +60,10 @@ export function RunnerModal({ state, onClose, onRerun, onOpenRequest }: Props) {
   const divergentCount = consistency.filter((c) => !c.consistency.consistent).length;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !state.running && onClose()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && !state.running && onClose()}
+    >
       <div className="modal runner-modal">
         <header>
           <strong>
@@ -94,7 +97,10 @@ export function RunnerModal({ state, onClose, onRerun, onOpenRequest }: Props) {
         </div>
 
         {consistency.length > 0 && (
-          <div className={`runner-radar ${divergentCount ? "warn" : "ok"}`} title="Response Consistency Radar">
+          <div
+            className={`runner-radar ${divergentCount ? "warn" : "ok"}`}
+            title="Response Consistency Radar"
+          >
             🛰️{" "}
             {divergentCount
               ? `${divergentCount} request(s) returned a different response shape across inputs — see the report`
@@ -104,41 +110,51 @@ export function RunnerModal({ state, onClose, onRerun, onOpenRequest }: Props) {
 
         <div className="runner-list">
           {state.entries.map((entry, index) => {
-            const showIterHead = entry.iteration != null && (index === 0 || state.entries[index - 1]?.iteration !== entry.iteration);
+            const showIterHead =
+              entry.iteration != null &&
+              (index === 0 || state.entries[index - 1]?.iteration !== entry.iteration);
             return (
               <React.Fragment key={`${entry.requestId}-${entry.iteration ?? 0}-${index}`}>
                 {showIterHead && <div className="runner-iter-head">Iteration {entry.iteration! + 1}</div>}
-                <button className={`runner-row ${entry.state}`} onClick={() => onOpenRequest(entry.requestId)} title="Open request">
-              <span className="runner-state-icon">
-                {entry.state === "running" ? (
-                  <Loader2 size={13} className="spin" />
-                ) : entry.state === "pending" ? (
-                  <span className="runner-pending-dot" />
-                ) : entry.ok && entry.failed === 0 ? (
-                  <CheckCircle2 size={13} className="ok" />
-                ) : (
-                  <XCircle size={13} className="fail" />
-                )}
-              </span>
-              <span className={`method-badge ${methodClass(entry.method)}`}>{methodShort(entry.method)}</span>
-              <span className="runner-name">{entry.name}</span>
-              {entry.state === "done" && (
-                <>
-                  {entry.error ? (
-                    <span className="runner-error">{entry.error}</span>
-                  ) : (
+                <button
+                  className={`runner-row ${entry.state}`}
+                  onClick={() => onOpenRequest(entry.requestId)}
+                  title="Open request"
+                >
+                  <span className="runner-state-icon">
+                    {entry.state === "running" ? (
+                      <Loader2 size={13} className="spin" />
+                    ) : entry.state === "pending" ? (
+                      <span className="runner-pending-dot" />
+                    ) : entry.ok && entry.failed === 0 ? (
+                      <CheckCircle2 size={13} className="ok" />
+                    ) : (
+                      <XCircle size={13} className="fail" />
+                    )}
+                  </span>
+                  <span className={`method-badge ${methodClass(entry.method)}`}>
+                    {methodShort(entry.method)}
+                  </span>
+                  <span className="runner-name">{entry.name}</span>
+                  {entry.state === "done" && (
                     <>
-                      {entry.passed + entry.failed > 0 && (
-                        <span className={`runner-tests ${entry.failed ? "fail" : "ok"}`}>
-                          {entry.passed}/{entry.passed + entry.failed} tests
-                        </span>
+                      {entry.error ? (
+                        <span className="runner-error">{entry.error}</span>
+                      ) : (
+                        <>
+                          {entry.passed + entry.failed > 0 && (
+                            <span className={`runner-tests ${entry.failed ? "fail" : "ok"}`}>
+                              {entry.passed}/{entry.passed + entry.failed} tests
+                            </span>
+                          )}
+                          <span className={`recorder-status ${statusClass(entry.status)}`}>
+                            {entry.status || "ERR"}
+                          </span>
+                          <span className="recorder-ms">{entry.durationMs} ms</span>
+                        </>
                       )}
-                      <span className={`recorder-status ${statusClass(entry.status)}`}>{entry.status || "ERR"}</span>
-                      <span className="recorder-ms">{entry.durationMs} ms</span>
                     </>
                   )}
-                </>
-              )}
                 </button>
               </React.Fragment>
             );
@@ -151,7 +167,11 @@ export function RunnerModal({ state, onClose, onRerun, onOpenRequest }: Props) {
           </button>
           {!state.running && done.length > 0 && (
             <>
-              <button className="secondary" onClick={() => void window.orbit.io.saveReport("json", runReportJson(state))} title="Save report as JSON">
+              <button
+                className="secondary"
+                onClick={() => void window.orbit.io.saveReport("json", runReportJson(state))}
+                title="Save report as JSON"
+              >
                 <FileJson size={15} />
                 JSON
               </button>

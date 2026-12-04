@@ -26,7 +26,9 @@ export function humanReport(report: RunReport): string {
     const meta = r.error ? red(r.error) : dim(`${r.status} · ${r.durationMs}ms`);
     lines.push(`  ${mark} ${bold(r.method)} ${r.name}  ${meta}`);
     for (const a of r.assertions) {
-      lines.push(a.passed ? green(`      ✓ ${a.name}`) : red(`      ✗ ${a.name}${a.error ? ` — ${a.error}` : ""}`));
+      lines.push(
+        a.passed ? green(`      ✓ ${a.name}`) : red(`      ✗ ${a.name}${a.error ? ` — ${a.error}` : ""}`)
+      );
     }
   }
 
@@ -34,7 +36,9 @@ export function humanReport(report: RunReport): string {
   lines.push("");
   lines.push(bold("Summary"));
   lines.push(`  requests:    ${s.requests}${s.failedRequests ? red(`  (${s.failedRequests} errored)`) : ""}`);
-  lines.push(`  assertions:  ${green(`${s.passedAssertions} passed`)}${s.failedAssertions ? `, ${red(`${s.failedAssertions} failed`)}` : ""}`);
+  lines.push(
+    `  assertions:  ${green(`${s.passedAssertions} passed`)}${s.failedAssertions ? `, ${red(`${s.failedAssertions} failed`)}` : ""}`
+  );
   lines.push(`  duration:    ${report.durationMs}ms`);
   lines.push("");
   return lines.join("\n");
@@ -44,7 +48,13 @@ export function jsonReport(report: RunReport): string {
   return JSON.stringify(report, null, 2);
 }
 
-const XML_ESCAPES: Record<string, string> = { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" };
+const XML_ESCAPES: Record<string, string> = {
+  "<": "&lt;",
+  ">": "&gt;",
+  "&": "&amp;",
+  '"': "&quot;",
+  "'": "&apos;"
+};
 function escapeXml(value: string): string {
   return value.replace(/[<>&"']/g, (c) => XML_ESCAPES[c]);
 }

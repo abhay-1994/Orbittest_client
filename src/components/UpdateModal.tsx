@@ -24,7 +24,11 @@ export function UpdateModal({ status, open, currentVersion, onClose, onInstall }
   const version = rel?.version || "";
   const notes = rel?.releaseNotes || "";
 
-  const title = downloaded ? "Update ready to install" : downloading ? "Downloading update…" : "A new version is available";
+  const title = downloaded
+    ? "Update ready to install"
+    : downloading
+      ? "Downloading update…"
+      : "A new version is available";
   const subtitle = downloaded
     ? "The update has been downloaded and verified. Restart to finish installing."
     : downloading
@@ -33,7 +37,12 @@ export function UpdateModal({ status, open, currentVersion, onClose, onInstall }
 
   return (
     <div className="update-overlay" onClick={onClose}>
-      <div className="update-modal" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
+      <div
+        className="update-modal"
+        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
         <button className="update-close" onClick={onClose} aria-label="Close">
           <X size={16} />
         </button>
@@ -53,7 +62,9 @@ export function UpdateModal({ status, open, currentVersion, onClose, onInstall }
             <span className="update-ver from">v{currentVersion || "—"}</span>
             <ArrowRight size={15} className="update-flow-arrow" />
             <span className="update-ver to">{version ? `v${version}` : "latest"}</span>
-            {rel?.releaseDate && <span className="update-date">{new Date(rel.releaseDate).toLocaleDateString()}</span>}
+            {rel?.releaseDate && (
+              <span className="update-date">{new Date(rel.releaseDate).toLocaleDateString()}</span>
+            )}
           </div>
         )}
 

@@ -51,7 +51,13 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
     collection: [],
     global: []
   };
-  const writes: ScopedWrites = { local: {}, environment: {}, collection: {}, global: {}, secrets: secretMarks };
+  const writes: ScopedWrites = {
+    local: {},
+    environment: {},
+    collection: {},
+    global: {},
+    secrets: secretMarks
+  };
 
   // Self-contained id generator — must NOT rely on crypto.randomUUID, which can throw in a
   // non-secure-context worker and silently blow up the whole run.
@@ -88,7 +94,11 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
   };
 
   const read = (key: string) =>
-    writes.local[key] ?? writes.environment[key] ?? writes.collection[key] ?? writes.global[key] ?? baseVars[key];
+    writes.local[key] ??
+    writes.environment[key] ??
+    writes.collection[key] ??
+    writes.global[key] ??
+    baseVars[key];
   // Persisted setters accept `{ secret: true }` so captured credentials (tokens, keys) are
   // stored flagged secret — masked in the UI and redacted from exports and Git pushes.
   // The flag is meaningless for `local` writes (they never persist) and is ignored there.
@@ -139,12 +149,16 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
         if (actual !== expected) fail(`expected ${show(actual)} to be ${show(expected)}`);
       },
       toEqual(expected: unknown) {
-        if (JSON.stringify(actual) !== JSON.stringify(expected)) fail(`expected ${show(actual)} to equal ${show(expected)}`);
+        if (JSON.stringify(actual) !== JSON.stringify(expected))
+          fail(`expected ${show(actual)} to equal ${show(expected)}`);
       },
       toContain(expected: unknown) {
-        if (typeof actual === "string" && !actual.includes(String(expected))) fail(`expected text to contain ${show(expected)}`);
-        else if (Array.isArray(actual) && !actual.includes(expected)) fail(`expected array to contain ${show(expected)}`);
-        else if (typeof actual !== "string" && !Array.isArray(actual)) fail(`toContain needs a string or array, got ${typeof actual}`);
+        if (typeof actual === "string" && !actual.includes(String(expected)))
+          fail(`expected text to contain ${show(expected)}`);
+        else if (Array.isArray(actual) && !actual.includes(expected))
+          fail(`expected array to contain ${show(expected)}`);
+        else if (typeof actual !== "string" && !Array.isArray(actual))
+          fail(`toContain needs a string or array, got ${typeof actual}`);
       },
       toBeLessThan(expected: number) {
         if (!(Number(actual) < expected)) fail(`expected ${show(actual)} to be less than ${expected}`);
@@ -176,7 +190,12 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
         fn();
         results.push({ id: uid(), name, passed: true });
       } catch (error) {
-        results.push({ id: uid(), name, passed: false, error: error instanceof Error ? error.message : String(error) });
+        results.push({
+          id: uid(),
+          name,
+          passed: false,
+          error: error instanceof Error ? error.message : String(error)
+        });
       }
     }
   });

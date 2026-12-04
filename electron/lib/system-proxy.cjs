@@ -42,7 +42,14 @@ function exec(file, args) {
 // Run a PowerShell snippet. `-NoProfile` keeps it fast and predictable; the script is a fixed
 // literal here (only a numeric port is interpolated), so there is no untrusted input to inject.
 function powershell(script) {
-  return exec("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]);
+  return exec("powershell.exe", [
+    "-NoProfile",
+    "-NonInteractive",
+    "-ExecutionPolicy",
+    "Bypass",
+    "-Command",
+    script
+  ]);
 }
 
 // ---------- read current settings ----------
@@ -122,7 +129,8 @@ async function applySettings(enable, server, override) {
   } else {
     lines.push(`Set-ItemProperty -Path $r -Name ProxyEnable -Value 0 -Type DWord;`);
     if (server) lines.push(`Set-ItemProperty -Path $r -Name ProxyServer -Value '${psLiteral(server)}';`);
-    if (override) lines.push(`Set-ItemProperty -Path $r -Name ProxyOverride -Value '${psLiteral(override)}';`);
+    if (override)
+      lines.push(`Set-ItemProperty -Path $r -Name ProxyOverride -Value '${psLiteral(override)}';`);
   }
   lines.push(REFRESH_SNIPPET);
   const { err, stderr } = await powershell(lines.join(""));
@@ -132,9 +140,18 @@ async function applySettings(enable, server, override) {
 
 /** Point the system proxy at 127.0.0.1:port, snapshotting the previous settings first. */
 async function enable(port) {
-  if (!isWindows()) return { ok: false, error: "Automatic system-proxy is only supported on Windows. Point your client at 127.0.0.1:" + port + " manually.", unsupported: true };
+  if (!isWindows())
+    return {
+      ok: false,
+      error:
+        "Automatic system-proxy is only supported on Windows. Point your client at 127.0.0.1:" +
+        port +
+        " manually.",
+      unsupported: true
+    };
   const safePort = parseInt(port, 10);
-  if (!Number.isInteger(safePort) || safePort <= 0 || safePort > 65535) return { ok: false, error: "Invalid proxy port." };
+  if (!Number.isInteger(safePort) || safePort <= 0 || safePort > 65535)
+    return { ok: false, error: "Invalid proxy port." };
 
   // Snapshot BEFORE touching anything — unless a snapshot already exists (a prior enable that
   // wasn't cleanly torn down), in which case we keep the original so restore stays accurate.
@@ -154,7 +171,11 @@ async function enable(port) {
 async function disable() {
   if (!isWindows()) return { ok: true, unsupported: true };
   const backup = readBackup();
-  const result = await applySettings(Boolean(backup && backup.enable), backup ? backup.server : "", backup ? backup.override : "");
+  const result = await applySettings(
+    Boolean(backup && backup.enable),
+    backup ? backup.server : "",
+    backup ? backup.override : ""
+  );
   deleteBackup();
   return result;
 }

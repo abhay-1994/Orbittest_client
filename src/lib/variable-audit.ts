@@ -45,7 +45,8 @@ export function auditUnflaggedSecrets(
   const wholeWorkspace = !scope?.collectionId;
   if (wholeWorkspace || scope?.includeShared) {
     scanRows(workspace.globals, "Globals", hits);
-    for (const env of workspace.environments || []) scanRows(env.variables, `Environment "${env.name}"`, hits);
+    for (const env of workspace.environments || [])
+      scanRows(env.variables, `Environment "${env.name}"`, hits);
   }
   for (const col of workspace.collections || []) {
     if (!wholeWorkspace && col.id !== scope?.collectionId) continue;
@@ -64,7 +65,8 @@ export function formatSecretAudit(action: string, hits: SecretAuditHit[]): strin
   if (!hits.length) return "";
   const listed = hits.slice(0, MAX_LISTED).map((h) => `  • ${h.key}  (${h.scope}) — ${h.labels.join(", ")}`);
   const more = hits.length > MAX_LISTED ? `\n  …and ${hits.length - MAX_LISTED} more` : "";
-  const plural = hits.length === 1 ? "variable looks like a secret but isn't" : "variables look like secrets but aren't";
+  const plural =
+    hits.length === 1 ? "variable looks like a secret but isn't" : "variables look like secrets but aren't";
   return (
     `${hits.length} ${plural} marked secret, so the value${hits.length === 1 ? "" : "s"} will be included in ${action}:\n\n` +
     `${listed.join("\n")}${more}\n\n` +

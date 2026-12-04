@@ -52,7 +52,10 @@ function tokenize(input: string): string[] {
 }
 
 export function parseCurl(command: string): ApiRequest | null {
-  const cleaned = command.trim().replace(/\^\r?\n/g, " ").replace(/`\r?\n/g, " ");
+  const cleaned = command
+    .trim()
+    .replace(/\^\r?\n/g, " ")
+    .replace(/`\r?\n/g, " ");
   const tokens = tokenize(cleaned);
   if (!tokens.length || !/^curl(\.exe)?$/i.test(tokens[0])) return null;
 
@@ -80,7 +83,12 @@ export function parseCurl(command: string): ApiRequest | null {
         i++;
         const sep = raw.indexOf(":");
         if (sep > 0) {
-          headers.push({ id: id("h"), key: raw.slice(0, sep).trim(), value: raw.slice(sep + 1).trim(), enabled: true });
+          headers.push({
+            id: id("h"),
+            key: raw.slice(0, sep).trim(),
+            value: raw.slice(sep + 1).trim(),
+            enabled: true
+          });
         }
         break;
       }
@@ -97,7 +105,8 @@ export function parseCurl(command: string): ApiRequest | null {
         const raw = next(i);
         i++;
         const sep = raw.indexOf("=");
-        if (sep >= 0) formRows.push({ id: id("f"), key: raw.slice(0, sep), value: raw.slice(sep + 1), enabled: true });
+        if (sep >= 0)
+          formRows.push({ id: id("f"), key: raw.slice(0, sep), value: raw.slice(sep + 1), enabled: true });
         bodyType = "form";
         break;
       }
@@ -106,7 +115,8 @@ export function parseCurl(command: string): ApiRequest | null {
         const raw = next(i);
         i++;
         const sep = raw.indexOf("=");
-        if (sep >= 0) formRows.push({ id: id("f"), key: raw.slice(0, sep), value: raw.slice(sep + 1), enabled: true });
+        if (sep >= 0)
+          formRows.push({ id: id("f"), key: raw.slice(0, sep), value: raw.slice(sep + 1), enabled: true });
         bodyType = "form";
         break;
       }

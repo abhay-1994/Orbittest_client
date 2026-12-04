@@ -34,7 +34,8 @@ const run = (patch: Partial<SurgeRunSummary> = {}): SurgeRunSummary => ({
 });
 
 /** A file as it actually reaches an importer: serialized, then read back as text. */
-const roundTrip = (runs: SurgeRunSummary[]) => parseReportDocument(serializeReport(buildReportDocument(runs, "Orbittest_Client 1.2.0")));
+const roundTrip = (runs: SurgeRunSummary[]) =>
+  parseReportDocument(serializeReport(buildReportDocument(runs, "Orbittest_Client 1.2.0")));
 
 describe("buildReportDocument / serializeReport", () => {
   it("stamps the format marker and version so a reader can identify the file", () => {
@@ -57,7 +58,9 @@ describe("redactUrlForSharing", () => {
   });
 
   it("leaves a URL with no query untouched", () => {
-    expect(redactUrlForSharing("https://api.example.com/v1/orders")).toBe("https://api.example.com/v1/orders");
+    expect(redactUrlForSharing("https://api.example.com/v1/orders")).toBe(
+      "https://api.example.com/v1/orders"
+    );
   });
 
   it("preserves repeated keys instead of collapsing them, and does not encode the mask", () => {
@@ -67,7 +70,9 @@ describe("redactUrlForSharing", () => {
   });
 
   it("drops the fragment, where implicit-flow tokens live", () => {
-    expect(redactUrlForSharing("https://x.test/cb#access_token=secret&type=bearer")).toBe("https://x.test/cb");
+    expect(redactUrlForSharing("https://x.test/cb#access_token=secret&type=bearer")).toBe(
+      "https://x.test/cb"
+    );
   });
 
   it("cuts an unparseable URL at the first delimiter rather than leaking the rest", () => {
@@ -89,7 +94,9 @@ describe("round trip", () => {
   });
 
   it("never lets a resolved credential reach the exported file", () => {
-    const doc = buildReportDocument([run({ requestUrl: "https://api.example.com/checkout?api_key=live_sk_9f3a2b" })]);
+    const doc = buildReportDocument([
+      run({ requestUrl: "https://api.example.com/checkout?api_key=live_sk_9f3a2b" })
+    ]);
     const serialized = serializeReport(doc);
     expect(serialized).not.toContain("live_sk_9f3a2b");
     expect(doc.runs[0].requestUrl).toBe("https://api.example.com/checkout?api_key=***");
@@ -125,22 +132,30 @@ describe("parseReportDocument rejections", () => {
   });
 
   it("refuses a newer format version instead of half-reading it", () => {
-    expect(errorOf(JSON.stringify({ format: OTC_FORMAT, version: OTC_VERSION + 1, runs: [run()] }))).toMatch(/newer version of Orbittest/);
+    expect(errorOf(JSON.stringify({ format: OTC_FORMAT, version: OTC_VERSION + 1, runs: [run()] }))).toMatch(
+      /newer version of Orbittest/
+    );
   });
 
   it("accepts an older-versioned file", () => {
-    expect(parseReportDocument(JSON.stringify({ format: OTC_FORMAT, version: 0, runs: [run()] })).ok).toBe(true);
+    expect(parseReportDocument(JSON.stringify({ format: OTC_FORMAT, version: 0, runs: [run()] })).ok).toBe(
+      true
+    );
   });
 
   it("rejects a report whose runs are missing or unreadable", () => {
     expect(errorOf(JSON.stringify({ format: OTC_FORMAT, version: 1 }))).toMatch(/missing its runs/);
-    expect(errorOf(JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ nope: true }] }))).toMatch(/no readable runs/);
+    expect(errorOf(JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ nope: true }] }))).toMatch(
+      /no readable runs/
+    );
   });
 });
 
 describe("parseReportDocument tolerance", () => {
   it("fills defaults for missing fields rather than failing a partly-trimmed file", () => {
-    const result = parseReportDocument(JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ runId: "r", ts: 5 }] }));
+    const result = parseReportDocument(
+      JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ runId: "r", ts: 5 }] })
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const parsed = result.runs[0];
@@ -151,7 +166,11 @@ describe("parseReportDocument tolerance", () => {
 
   it("always returns array fields as arrays, since the charts map over them directly", () => {
     const result = parseReportDocument(
-      JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ runId: "r", ts: 5, series: "nope", latencyHistogram: { edges: 3, buckets: null } }] })
+      JSON.stringify({
+        format: OTC_FORMAT,
+        version: 1,
+        runs: [{ runId: "r", ts: 5, series: "nope", latencyHistogram: { edges: 3, buckets: null } }]
+      })
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -160,13 +179,19 @@ describe("parseReportDocument tolerance", () => {
   });
 
   it("drops entries with no identity but keeps the readable ones", () => {
-    const result = parseReportDocument(JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ ts: 1 }, run(), null] }));
+    const result = parseReportDocument(
+      JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ ts: 1 }, run(), null] })
+    );
     expect(result.ok && result.runs.map((r) => r.runId)).toEqual(["surge_1"]);
   });
 
   it("coerces NaN-producing values to numbers so the report can't render NaN", () => {
     const result = parseReportDocument(
-      JSON.stringify({ format: OTC_FORMAT, version: 1, runs: [{ runId: "r", ts: 5, avgRps: "fast", latency: { p95: null } }] })
+      JSON.stringify({
+        format: OTC_FORMAT,
+        version: 1,
+        runs: [{ runId: "r", ts: 5, avgRps: "fast", latency: { p95: null } }]
+      })
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -177,15 +202,30 @@ describe("parseReportDocument tolerance", () => {
 
 describe("suggestedReportFileName", () => {
   it("names the file after the request and when it ran", () => {
-    const name = suggestedReportFileName({ requestMethod: "POST", requestName: "Checkout API", requestUrl: "", ts: new Date(2026, 0, 9, 14, 5).getTime() });
+    const name = suggestedReportFileName({
+      requestMethod: "POST",
+      requestName: "Checkout API",
+      requestUrl: "",
+      ts: new Date(2026, 0, 9, 14, 5).getTime()
+    });
     expect(name).toBe("surge-report-post-checkout-api-20260109-1405.otc");
   });
 
   it("falls back to the URL, then to a generic name, and never emits path separators", () => {
-    expect(suggestedReportFileName({ requestMethod: "GET", requestName: "", requestUrl: "https://api.example.com/v1/x", ts: 0 })).toMatch(
-      /^surge-report-get-https-api-example-com/
-    );
-    const messy = suggestedReportFileName({ requestMethod: "", requestName: "a/b\\c:d", requestUrl: "", ts: 0 });
+    expect(
+      suggestedReportFileName({
+        requestMethod: "GET",
+        requestName: "",
+        requestUrl: "https://api.example.com/v1/x",
+        ts: 0
+      })
+    ).toMatch(/^surge-report-get-https-api-example-com/);
+    const messy = suggestedReportFileName({
+      requestMethod: "",
+      requestName: "a/b\\c:d",
+      requestUrl: "",
+      ts: 0
+    });
     expect(messy).not.toMatch(/[/\\:]/);
     expect(messy.endsWith(".otc")).toBe(true);
   });
@@ -196,7 +236,10 @@ describe("imported runs and baselines", () => {
   // their target must never silently become the baseline your next run is judged against.
   it("never picks an imported run as the baseline", () => {
     const mine = run({ runId: "mine-old", ts: 100 });
-    const theirs: SurgeRunSummary = { ...run({ runId: "theirs", ts: 200 }), imported: { at: 300, from: "shared.otc" } };
+    const theirs: SurgeRunSummary = {
+      ...run({ runId: "theirs", ts: 200 }),
+      imported: { at: 300, from: "shared.otc" }
+    };
     const current = { runId: "mine-new", ts: 400 };
     expect(findPreviousRun([mine, theirs], "req-1", current)?.runId).toBe("mine-old");
   });

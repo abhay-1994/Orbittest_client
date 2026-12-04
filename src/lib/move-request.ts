@@ -39,7 +39,11 @@ export function moveRequest(
   const next = collections.map((col) => {
     // Same-collection folder change: remove + re-append in one pass.
     const requests = col.id === source.id ? col.requests.filter((req) => req.id !== requestId) : col.requests;
-    return col.id === destination.id ? { ...col, requests: [...requests, moved] } : col.id === source.id ? { ...col, requests } : col;
+    return col.id === destination.id
+      ? { ...col, requests: [...requests, moved] }
+      : col.id === source.id
+        ? { ...col, requests }
+        : col;
   });
   return { collections: next, moved };
 }

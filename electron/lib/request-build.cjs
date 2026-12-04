@@ -29,7 +29,9 @@ function resolveVariables(value, environment) {
   if (!value) return "";
   // Skip disabled rows (unchecked in the editor) and blank keys so they never resolve.
   const variables = Object.fromEntries(
-    (environment?.variables || []).filter((item) => item.enabled !== false && item.key).map((item) => [item.key, item.value])
+    (environment?.variables || [])
+      .filter((item) => item.enabled !== false && item.key)
+      .map((item) => [item.key, item.value])
   );
   return String(value).replace(/\{\{\s*([\w.$-]+)\s*\}\}/g, (_, key) => {
     if (Object.prototype.hasOwnProperty.call(variables, key)) return variables[key] ?? "";
@@ -44,7 +46,10 @@ function buildUrl(request, environment) {
   const url = new URL(resolved);
   for (const param of request.query || []) {
     if (param.enabled !== false && param.key) {
-      url.searchParams.append(resolveVariables(param.key, environment), resolveVariables(param.value, environment));
+      url.searchParams.append(
+        resolveVariables(param.key, environment),
+        resolveVariables(param.value, environment)
+      );
     }
   }
   return url;

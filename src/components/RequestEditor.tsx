@@ -1,6 +1,24 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Eye, EyeOff, KeyRound, PanelLeftClose, PanelLeftOpen, Plus, Search, Trash2, WandSparkles } from "lucide-react";
-import type { ApiRequest, AuthType, BodyType, Environment, KeyValueRow, MultipartRow, OAuth2Config } from "../vite-env";
+import {
+  Eye,
+  EyeOff,
+  KeyRound,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Search,
+  Trash2,
+  WandSparkles
+} from "lucide-react";
+import type {
+  ApiRequest,
+  AuthType,
+  BodyType,
+  Environment,
+  KeyValueRow,
+  MultipartRow,
+  OAuth2Config
+} from "../vite-env";
 import { emptyRow, id } from "../lib/model";
 import { SNIPPETS } from "../lib/snippets";
 import { VariableField, type QuickVariableTarget } from "./VariableField";
@@ -51,7 +69,12 @@ export function KVEditor({
               onChange={(event) => update(row.id, { enabled: event.target.checked })}
               title="Enabled"
             />
-            <input value={row.key} onChange={(event) => update(row.id, { key: event.target.value })} placeholder={keyPlaceholder} spellCheck={false} />
+            <input
+              value={row.key}
+              onChange={(event) => update(row.id, { key: event.target.value })}
+              placeholder={keyPlaceholder}
+              spellCheck={false}
+            />
             <div className="kv-value">
               <input
                 type={masked ? "password" : "text"}
@@ -79,7 +102,11 @@ export function KVEditor({
             >
               <KeyRound size={13} />
             </button>
-            <button className="icon-btn danger" title="Remove row" onClick={() => onChange(rows.filter((item) => item.id !== row.id))}>
+            <button
+              className="icon-btn danger"
+              title="Remove row"
+              onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+            >
               <Trash2 size={13} />
             </button>
           </div>
@@ -108,7 +135,10 @@ function KVTable({
   variables: VarInfo[];
   quickVariable?: QuickVariableTarget;
 }) {
-  const [focusTarget, setFocusTarget] = useState<{ id: string; field: "key" | "value" | "description" } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{
+    id: string;
+    field: "key" | "value" | "description";
+  } | null>(null);
 
   const update = (rowId: string, patch: Partial<KeyValueRow>) => {
     onChange(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
@@ -164,7 +194,11 @@ function KVTable({
             spellCheck={false}
           />
           <span className="kv-cell-del">
-            <button className="icon-btn danger" title="Remove row" onClick={() => onChange(rows.filter((item) => item.id !== row.id))}>
+            <button
+              className="icon-btn danger"
+              title="Remove row"
+              onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+            >
               <Trash2 size={13} />
             </button>
           </span>
@@ -172,8 +206,18 @@ function KVTable({
       ))}
       <div className="kv-table-row phantom">
         <span className="kv-cell-check" />
-        <input placeholder="Key" value="" onChange={(event) => appendWith({ key: event.target.value }, "key")} spellCheck={false} />
-        <input placeholder="Value" value="" onChange={(event) => appendWith({ value: event.target.value }, "value")} spellCheck={false} />
+        <input
+          placeholder="Key"
+          value=""
+          onChange={(event) => appendWith({ key: event.target.value }, "key")}
+          spellCheck={false}
+        />
+        <input
+          placeholder="Value"
+          value=""
+          onChange={(event) => appendWith({ value: event.target.value }, "value")}
+          spellCheck={false}
+        />
         <input
           placeholder="Description"
           value=""
@@ -189,7 +233,12 @@ function KVTable({
   );
 }
 
-const OAUTH2_DEFAULTS: OAuth2Config = { grant: "authorization_code", usePkce: true, clientAuth: "body", addTo: "header" };
+const OAUTH2_DEFAULTS: OAuth2Config = {
+  grant: "authorization_code",
+  usePkce: true,
+  clientAuth: "body",
+  addTo: "header"
+};
 
 function newMultipartRow(): MultipartRow {
   return { id: id("mp"), key: "", kind: "text", value: "", enabled: true };
@@ -207,7 +256,8 @@ function MultipartEditor({
   variables: VarInfo[];
   quickVariable?: QuickVariableTarget;
 }) {
-  const update = (rowId: string, patch: Partial<MultipartRow>) => onChange(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
+  const update = (rowId: string, patch: Partial<MultipartRow>) =>
+    onChange(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
 
   const pickFile = async (rowId: string) => {
     const file = await window.orbit.app.pickFile("Choose a file to upload");
@@ -218,7 +268,12 @@ function MultipartEditor({
     <div className="multipart-editor">
       {rows.map((row) => (
         <div className={`multipart-row ${row.enabled === false ? "disabled" : ""}`} key={row.id}>
-          <input type="checkbox" checked={row.enabled !== false} onChange={(event) => update(row.id, { enabled: event.target.checked })} title="Enabled" />
+          <input
+            type="checkbox"
+            checked={row.enabled !== false}
+            onChange={(event) => update(row.id, { enabled: event.target.checked })}
+            title="Enabled"
+          />
           <VariableField
             variant="cell"
             value={row.key}
@@ -227,13 +282,24 @@ function MultipartEditor({
             placeholder="Key"
             quickVariable={quickVariable}
           />
-          <select value={row.kind} onChange={(event) => update(row.id, { kind: event.target.value as "text" | "file" })}>
+          <select
+            value={row.kind}
+            onChange={(event) => update(row.id, { kind: event.target.value as "text" | "file" })}
+          >
             <option value="text">Text</option>
             <option value="file">File</option>
           </select>
           {row.kind === "file" ? (
-            <button className="multipart-file" onClick={() => void pickFile(row.id)} title={row.filePath || "Choose a file"}>
-              {row.fileName ? <span className="mp-fname">{row.fileName}</span> : <span className="mp-pick">Choose file…</span>}
+            <button
+              className="multipart-file"
+              onClick={() => void pickFile(row.id)}
+              title={row.filePath || "Choose a file"}
+            >
+              {row.fileName ? (
+                <span className="mp-fname">{row.fileName}</span>
+              ) : (
+                <span className="mp-pick">Choose file…</span>
+              )}
             </button>
           ) : (
             <VariableField
@@ -245,7 +311,11 @@ function MultipartEditor({
               quickVariable={quickVariable}
             />
           )}
-          <button className="icon-btn danger" title="Remove field" onClick={() => onChange(rows.filter((item) => item.id !== row.id))}>
+          <button
+            className="icon-btn danger"
+            title="Remove field"
+            onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+          >
             <Trash2 size={13} />
           </button>
         </div>
@@ -312,7 +382,11 @@ function AuthEditor({
           </label>
           <label className="field-label">
             Password
-            <input type="password" value={auth.password || ""} onChange={(event) => patch({ password: event.target.value })} />
+            <input
+              type="password"
+              value={auth.password || ""}
+              onChange={(event) => patch({ password: event.target.value })}
+            />
           </label>
         </div>
       )}
@@ -330,11 +404,19 @@ function AuthEditor({
           </label>
           <label className="field-label">
             Value
-            <VariableField value={auth.value || ""} onChange={(value) => patch({ value })} variables={variables} quickVariable={quickVariable} />
+            <VariableField
+              value={auth.value || ""}
+              onChange={(value) => patch({ value })}
+              variables={variables}
+              quickVariable={quickVariable}
+            />
           </label>
           <label className="field-label">
             Add to
-            <select value={auth.addTo || "header"} onChange={(event) => patch({ addTo: event.target.value as "header" | "query" })}>
+            <select
+              value={auth.addTo || "header"}
+              onChange={(event) => patch({ addTo: event.target.value as "header" | "query" })}
+            >
               <option value="header">Header</option>
               <option value="query">Query</option>
             </select>
@@ -363,7 +445,15 @@ const SCRIPT_HINTS: Record<ScriptKind, string> = {
   tests: `// Post-Run script — runs after the response arrives.\n//   ot.test(name, fn)          — register an assertion (pass/fail shows in the Tests tab)\n//   ot.expect(value).toBe / .toEqual / .toContain / .toBeLessThan /\n//     .toBeGreaterThan / .toBeDefined / .toBeTruthy / .toMatch\n//   ot.response = { status, ok, headers, json, text, durationMs, sizeBytes }\n//   ot.setVar("key", value)    — save a value to the active environment\n//\n// Pick a validation snippet on the left, or write your own JavaScript here.`
 };
 
-function ScriptEditor({ kind, value, onChange }: { kind: ScriptKind; value: string; onChange: (next: string) => void }) {
+function ScriptEditor({
+  kind,
+  value,
+  onChange
+}: {
+  kind: ScriptKind;
+  value: string;
+  onChange: (next: string) => void;
+}) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [railOpen, setRailOpen] = useState(true);
   const [snippetFilter, setSnippetFilter] = useState("");
@@ -397,7 +487,8 @@ function ScriptEditor({ kind, value, onChange }: { kind: ScriptKind; value: stri
     const start = el?.selectionStart ?? value.length;
     const end = el?.selectionEnd ?? value.length;
     // Drop the snippet on its own line when appending to existing content.
-    const atBlankSpot = start === 0 || /\n\s*$/.test(value.slice(0, start)) || value.slice(0, start).trim() === "";
+    const atBlankSpot =
+      start === 0 || /\n\s*$/.test(value.slice(0, start)) || value.slice(0, start).trim() === "";
     const block = atBlankSpot ? code : `\n\n${code}`;
     const next = value.slice(0, start) + block + value.slice(end);
     onChange(next);
@@ -456,7 +547,9 @@ function ScriptEditor({ kind, value, onChange }: { kind: ScriptKind; value: stri
             </button>
           )}
           <span className="script-hint">
-            {kind === "prerequest" ? "Runs before the request is sent" : "Runs after the response — assertions & validation"}
+            {kind === "prerequest"
+              ? "Runs before the request is sent"
+              : "Runs after the response — assertions & validation"}
           </span>
           {value.trim() && (
             <button className="script-clear" onClick={() => onChange("")} title="Clear script">
@@ -521,7 +614,11 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
     <div className="request-editor">
       <div className="section-tabs">
         {sections.map((item) => (
-          <button key={item.id} className={`section-tab ${section === item.id ? "active" : ""}`} onClick={() => setSection(item.id)}>
+          <button
+            key={item.id}
+            className={`section-tab ${section === item.id ? "active" : ""}`}
+            onClick={() => setSection(item.id)}
+          >
             {item.label}
             {item.badge ? <span className="tab-count">{item.badge}</span> : null}
             {item.dot ? <span className="tab-dot" /> : null}
@@ -545,17 +642,35 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
         {section === "params" && (
           <>
             <div className="section-caption">Query Params</div>
-            <KVTable label="param" rows={draft.query} onChange={(query) => onChange({ ...draft, query })} variables={variables} quickVariable={quickVariable} />
+            <KVTable
+              label="param"
+              rows={draft.query}
+              onChange={(query) => onChange({ ...draft, query })}
+              variables={variables}
+              quickVariable={quickVariable}
+            />
           </>
         )}
         {section === "headers" && (
           <>
             <div className="section-caption">Headers</div>
-            <KVTable label="header" rows={draft.headers} onChange={(headers) => onChange({ ...draft, headers })} variables={variables} quickVariable={quickVariable} />
+            <KVTable
+              label="header"
+              rows={draft.headers}
+              onChange={(headers) => onChange({ ...draft, headers })}
+              variables={variables}
+              quickVariable={quickVariable}
+            />
           </>
         )}
         {section === "auth" && (
-          <AuthEditor draft={draft} onChange={onChange} variables={variables} environment={environment} quickVariable={quickVariable} />
+          <AuthEditor
+            draft={draft}
+            onChange={onChange}
+            variables={variables}
+            environment={environment}
+            quickVariable={quickVariable}
+          />
         )}
         {section === "body" && (
           <div className="body-editor">
@@ -609,7 +724,9 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
                     variant="code"
                     multiline
                     value={draft.graphql?.query || ""}
-                    onChange={(query) => onChange({ ...draft, graphql: { variables: draft.graphql?.variables || "", query } })}
+                    onChange={(query) =>
+                      onChange({ ...draft, graphql: { variables: draft.graphql?.variables || "", query } })
+                    }
                     variables={variables}
                     placeholder={"query {\n  users {\n    id\n    name\n  }\n}"}
                     quickVariable={quickVariable}
@@ -622,7 +739,9 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
                     multiline
                     className="vf-gqlvars"
                     value={draft.graphql?.variables || ""}
-                    onChange={(vars) => onChange({ ...draft, graphql: { query: draft.graphql?.query || "", variables: vars } })}
+                    onChange={(vars) =>
+                      onChange({ ...draft, graphql: { query: draft.graphql?.query || "", variables: vars } })
+                    }
                     variables={variables}
                     placeholder={'{ "id": 1 }'}
                     quickVariable={quickVariable}
@@ -646,10 +765,18 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
           </div>
         )}
         {section === "prerequest" && (
-          <ScriptEditor kind="prerequest" value={draft.preRequestScript || ""} onChange={(next) => onChange({ ...draft, preRequestScript: next })} />
+          <ScriptEditor
+            kind="prerequest"
+            value={draft.preRequestScript || ""}
+            onChange={(next) => onChange({ ...draft, preRequestScript: next })}
+          />
         )}
         {section === "tests" && (
-          <ScriptEditor kind="tests" value={draft.testScript || ""} onChange={(next) => onChange({ ...draft, testScript: next })} />
+          <ScriptEditor
+            kind="tests"
+            value={draft.testScript || ""}
+            onChange={(next) => onChange({ ...draft, testScript: next })}
+          />
         )}
         {section === "settings" && (
           <div className="request-settings">
@@ -681,7 +808,11 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
                 onChange={(event) =>
                   onChange({
                     ...draft,
-                    settings: { followRedirects: true, ...draft.settings, timeoutMs: Number(event.target.value) || 60000 }
+                    settings: {
+                      followRedirects: true,
+                      ...draft.settings,
+                      timeoutMs: Number(event.target.value) || 60000
+                    }
                   })
                 }
               />
@@ -706,7 +837,12 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
                 onChange={(event) =>
                   onChange({
                     ...draft,
-                    settings: { timeoutMs: 60000, followRedirects: true, ...draft.settings, insecureTLS: event.target.checked }
+                    settings: {
+                      timeoutMs: 60000,
+                      followRedirects: true,
+                      ...draft.settings,
+                      insecureTLS: event.target.checked
+                    }
                   })
                 }
               />
@@ -714,8 +850,8 @@ export function RequestEditor({ draft, onChange, variables, environment, quickVa
             </label>
             {draft.settings?.insecureTLS && (
               <p className="field-warning">
-                ⚠ Certificate errors are ignored for this request only. Use just for testing — it removes protection against
-                impersonation. Never enable for sensitive endpoints.
+                ⚠ Certificate errors are ignored for this request only. Use just for testing — it removes
+                protection against impersonation. Never enable for sensitive endpoints.
               </p>
             )}
             <label className="field-label">

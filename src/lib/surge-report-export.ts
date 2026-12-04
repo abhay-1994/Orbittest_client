@@ -42,9 +42,11 @@ const int = (n: number) => Math.round(Number.isFinite(n) ? n : 0).toLocaleString
 export function describeLoadShape(config: SurgeRunSummary["config"]): string {
   const users = `${config.vus} virtual user${config.vus === 1 ? "" : "s"}`;
   const ramp = config.rampSec ? `, ramped up over ${config.rampSec}s` : "";
-  if (config.iterations === 1) return `${users}, each firing once at the same moment${ramp || " (no ramp-up — a single simultaneous burst)"}`;
+  if (config.iterations === 1)
+    return `${users}, each firing once at the same moment${ramp || " (no ramp-up — a single simultaneous burst)"}`;
   if (config.iterations) return `${users}, each firing ${config.iterations} times${ramp}`;
-  if (config.requestCount) return `${users}, ${int(config.requestCount)} requests in total across all of them${ramp}`;
+  if (config.requestCount)
+    return `${users}, ${int(config.requestCount)} requests in total across all of them${ramp}`;
   return `${users}, running for ${config.durationSec}s${ramp}`;
 }
 
@@ -64,7 +66,10 @@ function failureTotals(run: SurgeRunSummary) {
   return { succeeded, failed, failedPct: run.requestsCompleted ? (failed / run.requestsCompleted) * 100 : 0 };
 }
 
-function analysisOf(run: SurgeRunSummary): { summary: SurgeSummary; breakingPoint: ReturnType<typeof findBreakingPoint> | null } {
+function analysisOf(run: SurgeRunSummary): {
+  summary: SurgeSummary;
+  breakingPoint: ReturnType<typeof findBreakingPoint> | null;
+} {
   return {
     summary: summarizeRun({
       vus: Math.max(1, run.config.vus),
@@ -93,7 +98,8 @@ export type SurgeJsonReport = ReturnType<typeof buildJsonReport>;
 export function buildJsonReport(run: SurgeRunSummary, generator?: string) {
   const { summary, breakingPoint } = analysisOf(run);
   const { succeeded, failed, failedPct } = failureTotals(run);
-  const statusPct = (key: keyof SurgeStatusCounts) => (run.requestsCompleted ? +((run.statusCounts[key] / run.requestsCompleted) * 100).toFixed(2) : 0);
+  const statusPct = (key: keyof SurgeStatusCounts) =>
+    run.requestsCompleted ? +((run.statusCounts[key] / run.requestsCompleted) * 100).toFixed(2) : 0;
 
   return {
     report: "orbittest-surge",
@@ -145,7 +151,10 @@ export function buildJsonReport(run: SurgeRunSummary, generator?: string) {
       max: Math.round(run.latency.max),
       average: Math.round(run.latency.avg)
     },
-    latencyDistribution: histogramBars(run.latencyHistogram).map((bar) => ({ range: bar.label, count: bar.count })),
+    latencyDistribution: histogramBars(run.latencyHistogram).map((bar) => ({
+      range: bar.label,
+      count: bar.count
+    })),
     statusCounts: {
       "2xx": { count: run.statusCounts["2xx"], pct: statusPct("2xx") },
       "3xx": { count: run.statusCounts["3xx"], pct: statusPct("3xx") },
@@ -165,9 +174,17 @@ export function buildJsonReport(run: SurgeRunSummary, generator?: string) {
       details: summary.points.map((point) => ({ label: point.label, tone: point.tone, text: point.text })),
       nextSteps: summary.nextSteps,
       breakingPoint: breakingPoint
-        ? { atMs: breakingPoint.atMs, rps: +breakingPoint.rps.toFixed(2), p95Ms: Math.round(breakingPoint.p95), cause: breakingPoint.cause }
+        ? {
+            atMs: breakingPoint.atMs,
+            rps: +breakingPoint.rps.toFixed(2),
+            p95Ms: Math.round(breakingPoint.p95),
+            cause: breakingPoint.cause
+          }
         : null,
-      breakingPointText: run.series.length >= MIN_POINTS_FOR_ANALYSIS ? describeBreakingPoint(breakingPoint) : "Run too short to analyse for degradation."
+      breakingPointText:
+        run.series.length >= MIN_POINTS_FOR_ANALYSIS
+          ? describeBreakingPoint(breakingPoint)
+          : "Run too short to analyse for degradation."
     }
   };
 }
@@ -197,8 +214,14 @@ const PAD = { left: 62, right: 14, top: 14, bottom: 30 };
  * pulled from a charting library because the whole document has to work with no network and no
  * scripts — an offline file:// page in someone else's browser.
  */
-function svgLineChart(series: SurgeSeriesPoint[], pick: (p: SurgeSeriesPoint) => number, color: string, format: (v: number) => string): string {
-  if (series.length < 2) return `<p class="empty">This run was too short to plot a trend — see the numbers above.</p>`;
+function svgLineChart(
+  series: SurgeSeriesPoint[],
+  pick: (p: SurgeSeriesPoint) => number,
+  color: string,
+  format: (v: number) => string
+): string {
+  if (series.length < 2)
+    return `<p class="empty">This run was too short to plot a trend — see the numbers above.</p>`;
   const maxT = Math.max(...series.map((p) => p.t)) || 1;
   const maxV = niceMax(Math.max(...series.map(pick)));
   const plotW = CHART_W - PAD.left - PAD.right;
@@ -259,9 +282,24 @@ function histogramHtml(run: SurgeRunSummary): string {
 const STATUS_META: Array<{ key: keyof SurgeStatusCounts; label: string; tone: string; help: string }> = [
   { key: "2xx", label: "2xx success", tone: "ok", help: "The server did what the request asked." },
   { key: "3xx", label: "3xx redirect", tone: "info", help: "The server pointed the request somewhere else." },
-  { key: "4xx", label: "4xx rejected", tone: "bad", help: "The server understood the request and refused it — usually wrong URL, missing auth, or an invalid body, not overload." },
-  { key: "5xx", label: "5xx server error", tone: "bad", help: "The server accepted the request and then broke while handling it." },
-  { key: "err", label: "No response", tone: "bad", help: "Timed out, refused, or dropped the connection — the classic sign of a target at its limit." }
+  {
+    key: "4xx",
+    label: "4xx rejected",
+    tone: "bad",
+    help: "The server understood the request and refused it — usually wrong URL, missing auth, or an invalid body, not overload."
+  },
+  {
+    key: "5xx",
+    label: "5xx server error",
+    tone: "bad",
+    help: "The server accepted the request and then broke while handling it."
+  },
+  {
+    key: "err",
+    label: "No response",
+    tone: "bad",
+    help: "Timed out, refused, or dropped the connection — the classic sign of a target at its limit."
+  }
 ];
 
 /** Render one finished run as a standalone, offline-readable HTML document. */
@@ -271,17 +309,35 @@ export function surgeReportHtml(run: SurgeRunSummary, generator?: string): strin
   const errorRatePct = run.requestsCompleted ? (run.errors / run.requestsCompleted) * 100 : 0;
   const url = redactUrlForSharing(run.requestUrl);
   const ran = new Date(run.ts).toLocaleString();
-  const toneClass = summary.tone === "good" ? "ok" : summary.tone === "bad" ? "err" : summary.tone === "warn" ? "warn" : "neutral";
+  const toneClass =
+    summary.tone === "good"
+      ? "ok"
+      : summary.tone === "bad"
+        ? "err"
+        : summary.tone === "warn"
+          ? "warn"
+          : "neutral";
 
   const cards = [
     { n: int(run.config.vus), l: "Virtual users", tone: "" },
     { n: int(run.requestsCompleted), l: "Requests completed", tone: "" },
     { n: formatRps(run.avgRps), l: "Requests / second", tone: "" },
-    { n: formatLatency(run.latency.p95), l: "p95 latency", tone: run.latency.p95 < 1000 ? "ok" : run.latency.p95 < 3000 ? "warn" : "err" },
-    { n: `${failedPct.toFixed(1)}%`, l: "Requests that failed", tone: failed === 0 ? "ok" : failedPct >= 25 ? "err" : "warn" },
+    {
+      n: formatLatency(run.latency.p95),
+      l: "p95 latency",
+      tone: run.latency.p95 < 1000 ? "ok" : run.latency.p95 < 3000 ? "warn" : "err"
+    },
+    {
+      n: `${failedPct.toFixed(1)}%`,
+      l: "Requests that failed",
+      tone: failed === 0 ? "ok" : failedPct >= 25 ? "err" : "warn"
+    },
     { n: formatLatency(run.durationMs), l: "Run length", tone: "" }
   ]
-    .map((c) => `<div class="card"><div class="n ${c.tone}">${esc(c.n)}</div><div class="l">${esc(c.l)}</div></div>`)
+    .map(
+      (c) =>
+        `<div class="card"><div class="n ${c.tone}">${esc(c.n)}</div><div class="l">${esc(c.l)}</div></div>`
+    )
     .join("");
 
   const points = summary.points
@@ -312,14 +368,25 @@ export function surgeReportHtml(run: SurgeRunSummary, generator?: string): strin
     [
       ["p50 (median)", run.latency.p50, "Half of all requests were faster than this."],
       ["p90", run.latency.p90, "9 in 10 requests were faster than this."],
-      ["p95", run.latency.p95, "The slowest 1 in 20. This is the number real users complain about — averages hide it."],
+      [
+        "p95",
+        run.latency.p95,
+        "The slowest 1 in 20. This is the number real users complain about — averages hide it."
+      ],
       ["p99", run.latency.p99, "The worst 1 in 100."],
       ["Fastest", run.latency.min, "The single quickest response."],
       ["Slowest", run.latency.max, "The single slowest response."],
-      ["Average", run.latency.avg, "Useful for a rough sense of scale, but it hides the slow tail — read p95 instead."]
+      [
+        "Average",
+        run.latency.avg,
+        "Useful for a rough sense of scale, but it hides the slow tail — read p95 instead."
+      ]
     ] as Array<[string, number, string]>
   )
-    .map(([label, value, help]) => `<tr><td>${esc(label)}</td><td class="num">${esc(formatLatency(value))}</td><td class="help">${esc(help)}</td></tr>`)
+    .map(
+      ([label, value, help]) =>
+        `<tr><td>${esc(label)}</td><td class="num">${esc(formatLatency(value))}</td><td class="help">${esc(help)}</td></tr>`
+    )
     .join("");
 
   const degradation =
@@ -434,12 +501,22 @@ export function surgeReportHtml(run: SurgeRunSummary, generator?: string): strin
       ? `<section class="block">
     <h2>Throughput over time</h2>
     <p class="cap">Requests per second the target actually served, second by second. A line that climbs then flattens shows where the target stopped being able to keep up.</p>
-    ${svgLineChart(run.series, (p) => p.rps, "#4d9eff", (v) => formatRps(v))}
+    ${svgLineChart(
+      run.series,
+      (p) => p.rps,
+      "#4d9eff",
+      (v) => formatRps(v)
+    )}
   </section>
   <section class="block">
     <h2>p95 latency over time</h2>
     <p class="cap">The slow end of response times as the run progressed. Climbing means the target was falling behind.</p>
-    ${svgLineChart(run.series, (p) => p.p95, "#fbbf24", (v) => formatLatency(v))}
+    ${svgLineChart(
+      run.series,
+      (p) => p.p95,
+      "#fbbf24",
+      (v) => formatLatency(v)
+    )}
   </section>`
       : ""
   }
@@ -458,7 +535,9 @@ export function surgeReportHtml(run: SurgeRunSummary, generator?: string): strin
       <tr><td>How it ended</td><td class="help">${esc(STOP_REASON_TEXT[run.stopReason] || run.stopReason)}</td></tr>
       <tr><td>Requests sent</td><td class="help">${int(run.requestsSent)} sent, ${int(run.requestsCompleted)} completed, ${int(run.bytesReceived)} bytes received</td></tr>
       <tr><td>Error rate</td><td class="help">${errorRatePct.toFixed(1)}% of completed requests got no response at all. ${
-        failed > run.errors ? `A further ${int(failed - run.errors)} came back with a 4xx or 5xx status, so ${failedPct.toFixed(1)}% did not actually work.` : ""
+        failed > run.errors
+          ? `A further ${int(failed - run.errors)} came back with a 4xx or 5xx status, so ${failedPct.toFixed(1)}% did not actually work.`
+          : ""
       }</td></tr>
     </tbody></table></div>
   </section>

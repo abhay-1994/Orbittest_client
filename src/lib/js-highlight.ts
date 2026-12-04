@@ -7,15 +7,63 @@
 export type CodeSegment = { text: string; cls: string | null };
 
 const KEYWORDS = new Set([
-  "const", "let", "var", "function", "return", "if", "else", "for", "while", "do", "switch", "case", "default",
-  "break", "continue", "new", "typeof", "instanceof", "in", "of", "await", "async", "try", "catch", "finally",
-  "throw", "delete", "void", "this", "class", "extends", "super", "yield", "import", "export", "from", "as"
+  "const",
+  "let",
+  "var",
+  "function",
+  "return",
+  "if",
+  "else",
+  "for",
+  "while",
+  "do",
+  "switch",
+  "case",
+  "default",
+  "break",
+  "continue",
+  "new",
+  "typeof",
+  "instanceof",
+  "in",
+  "of",
+  "await",
+  "async",
+  "try",
+  "catch",
+  "finally",
+  "throw",
+  "delete",
+  "void",
+  "this",
+  "class",
+  "extends",
+  "super",
+  "yield",
+  "import",
+  "export",
+  "from",
+  "as"
 ]);
 
 const LITERALS = new Set(["true", "false", "null", "undefined", "NaN", "Infinity"]);
 
 // Highlight the script API + common built-ins so `ot`, `console`, etc. stand out.
-const GLOBALS = new Set(["ot", "pm", "console", "JSON", "Math", "Date", "Object", "Array", "Number", "String", "Boolean", "Promise", "RegExp"]);
+const GLOBALS = new Set([
+  "ot",
+  "pm",
+  "console",
+  "JSON",
+  "Math",
+  "Date",
+  "Object",
+  "Array",
+  "Number",
+  "String",
+  "Boolean",
+  "Promise",
+  "RegExp"
+]);
 
 // Order matters: comments, then strings, then numbers, then identifiers.
 const TOKEN_RE =
@@ -33,7 +81,13 @@ export function highlightJs(code: string): CodeSegment[] {
     else if (str) segments.push({ text: full, cls: "tok-string" });
     else if (num) segments.push({ text: full, cls: "tok-number" });
     else {
-      const cls = KEYWORDS.has(ident) ? "tok-keyword" : LITERALS.has(ident) ? "tok-literal" : GLOBALS.has(ident) ? "tok-global" : null;
+      const cls = KEYWORDS.has(ident)
+        ? "tok-keyword"
+        : LITERALS.has(ident)
+          ? "tok-literal"
+          : GLOBALS.has(ident)
+            ? "tok-global"
+            : null;
       segments.push({ text: full, cls });
     }
     last = match.index + full.length;

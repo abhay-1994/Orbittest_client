@@ -84,7 +84,8 @@ function createStarterWorkspace(workspaceFile) {
           starterRequest("req-login", "Login", "POST", "{{baseUrl}}/posts", "Authentication", {
             bodyType: "json",
             body: JSON.stringify({ email: "jane.cooper@orbitcrm.test", password: "{{password}}" }, null, 2),
-            testScript: 'ot.test("login succeeds", () => {\n  ot.expect(ot.response.status).toBeLessThan(300);\n});'
+            testScript:
+              'ot.test("login succeeds", () => {\n  ot.expect(ot.response.status).toBeLessThan(300);\n});'
           }),
           starterRequest("req-logout", "Logout", "POST", "{{baseUrl}}/posts", "Authentication"),
           starterRequest("req-list-users", "List Users", "GET", "{{baseUrl}}/users", "Users", {
@@ -92,12 +93,17 @@ function createStarterWorkspace(workspaceFile) {
               { id: "q-page", key: "page", value: "1", enabled: true, description: "Page number" },
               { id: "q-limit", key: "limit", value: "20", enabled: true, description: "Items per page" }
             ],
-            testScript: 'ot.test("status is 200", () => {\n  ot.expect(ot.response.status).toBe(200);\n});\not.test("responds fast", () => {\n  ot.expect(ot.response.durationMs).toBeLessThan(2000);\n});'
+            testScript:
+              'ot.test("status is 200", () => {\n  ot.expect(ot.response.status).toBe(200);\n});\not.test("responds fast", () => {\n  ot.expect(ot.response.durationMs).toBeLessThan(2000);\n});'
           }),
           starterRequest("req-get-user", "Get User", "GET", "{{baseUrl}}/users/1", "Users"),
           starterRequest("req-create-user", "Create User", "POST", "{{baseUrl}}/users", "Users", {
             bodyType: "json",
-            body: JSON.stringify({ name: "Jane Cooper", email: "jane.cooper@orbitcrm.test", role: "admin" }, null, 2)
+            body: JSON.stringify(
+              { name: "Jane Cooper", email: "jane.cooper@orbitcrm.test", role: "admin" },
+              null,
+              2
+            )
           }),
           starterRequest("req-update-user", "Update User", "PUT", "{{baseUrl}}/users/1", "Users", {
             bodyType: "json",
@@ -112,7 +118,12 @@ function createStarterWorkspace(workspaceFile) {
         id: "env-dev",
         name: "Dev",
         variables: [
-          { id: "dev-base-url", key: "baseUrl", value: "https://jsonplaceholder.typicode.com", secret: false },
+          {
+            id: "dev-base-url",
+            key: "baseUrl",
+            value: "https://jsonplaceholder.typicode.com",
+            secret: false
+          },
           { id: "dev-password", key: "password", value: "dev-demo", secret: true }
         ]
       },
@@ -120,7 +131,12 @@ function createStarterWorkspace(workspaceFile) {
         id: "env-qa",
         name: "QA",
         variables: [
-          { id: "qa-base-url", key: "baseUrl", value: "https://qa.jsonplaceholder.typicode.com", secret: false },
+          {
+            id: "qa-base-url",
+            key: "baseUrl",
+            value: "https://qa.jsonplaceholder.typicode.com",
+            secret: false
+          },
           { id: "qa-password", key: "password", value: "qa-demo", secret: true }
         ]
       },
@@ -140,4 +156,10 @@ function createStarterWorkspace(workspaceFile) {
   };
 }
 
-module.exports = { looksLikeWorkspace, defaultAuth, migrateRequest, migrateWorkspace, createStarterWorkspace };
+module.exports = {
+  looksLikeWorkspace,
+  defaultAuth,
+  migrateRequest,
+  migrateWorkspace,
+  createStarterWorkspace
+};

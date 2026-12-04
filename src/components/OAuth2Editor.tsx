@@ -17,7 +17,8 @@ function expiryLabel(meta: OAuth2Meta | null): { text: string; tone: "ok" | "war
   if (!meta?.hasToken) return null;
   if (!meta.expiresAt) return { text: "Active token (no expiry)", tone: "ok" };
   const ms = meta.expiresAt - Date.now();
-  if (ms <= 0) return { text: meta.hasRefresh ? "Expired — will auto-refresh on send" : "Token expired", tone: "warn" };
+  if (ms <= 0)
+    return { text: meta.hasRefresh ? "Expired — will auto-refresh on send" : "Token expired", tone: "warn" };
   const mins = Math.round(ms / 60000);
   return { text: mins >= 1 ? `Active — expires in ${mins} min` : "Active — expires in <1 min", tone: "ok" };
 }
@@ -80,7 +81,8 @@ export function OAuth2Editor({
     setError("");
     try {
       await flushSecret();
-      const op = cfg.grant === "authorization_code" ? window.orbit.oauth.authorize : window.orbit.oauth.fetchToken;
+      const op =
+        cfg.grant === "authorization_code" ? window.orbit.oauth.authorize : window.orbit.oauth.fetchToken;
       handleResult(await op(requestId, cfg, environment));
     } finally {
       setBusy(null);
@@ -105,14 +107,20 @@ export function OAuth2Editor({
       <div className="auth-grid">
         <label className="field-label">
           Grant type
-          <select value={cfg.grant} onChange={(event) => patch({ grant: event.target.value as OAuth2Config["grant"] })}>
+          <select
+            value={cfg.grant}
+            onChange={(event) => patch({ grant: event.target.value as OAuth2Config["grant"] })}
+          >
             <option value="authorization_code">Authorization Code (PKCE)</option>
             <option value="client_credentials">Client Credentials</option>
           </select>
         </label>
         <label className="field-label">
           Client authentication
-          <select value={cfg.clientAuth} onChange={(event) => patch({ clientAuth: event.target.value as "body" | "basic" })}>
+          <select
+            value={cfg.clientAuth}
+            onChange={(event) => patch({ clientAuth: event.target.value as "body" | "basic" })}
+          >
             <option value="body">Send client credentials in body</option>
             <option value="basic">Send as Basic Auth header</option>
           </select>
@@ -207,7 +215,11 @@ export function OAuth2Editor({
 
       {isCode && (
         <label className="field-check">
-          <input type="checkbox" checked={cfg.usePkce !== false} onChange={(event) => patch({ usePkce: event.target.checked })} />
+          <input
+            type="checkbox"
+            checked={cfg.usePkce !== false}
+            onChange={(event) => patch({ usePkce: event.target.checked })}
+          />
           Use PKCE (recommended)
         </label>
       )}
@@ -229,11 +241,22 @@ export function OAuth2Editor({
         </div>
         <div className="oauth2-token-actions">
           <button className="set-btn primary" onClick={() => void getToken()} disabled={busy !== null}>
-            {busy === "authorize" || busy === "fetch" ? <Loader2 size={14} className="spin" /> : isCode ? <LogIn size={14} /> : <RefreshCw size={14} />}
+            {busy === "authorize" || busy === "fetch" ? (
+              <Loader2 size={14} className="spin" />
+            ) : isCode ? (
+              <LogIn size={14} />
+            ) : (
+              <RefreshCw size={14} />
+            )}
             {isCode ? "Get New Access Token" : "Fetch Token"}
           </button>
           {meta?.hasToken && (
-            <button className="set-btn" onClick={() => void clear()} disabled={busy !== null} title="Clear stored token">
+            <button
+              className="set-btn"
+              onClick={() => void clear()}
+              disabled={busy !== null}
+              title="Clear stored token"
+            >
               <Trash2 size={14} />
               Clear
             </button>
@@ -243,8 +266,8 @@ export function OAuth2Editor({
 
       {error && <p className="oauth2-error">⚠ {error}</p>}
       <p className="set-note muted">
-        The client secret and tokens are stored encrypted on this machine (never in the workspace file). Tokens auto-refresh on
-        send when expired.
+        The client secret and tokens are stored encrypted on this machine (never in the workspace file).
+        Tokens auto-refresh on send when expired.
       </p>
     </div>
   );

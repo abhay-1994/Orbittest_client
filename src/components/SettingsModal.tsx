@@ -51,7 +51,15 @@ const SHORTCUTS: Array<[string, string]> = [
   ["Esc", "Close an open menu or dialog"]
 ];
 
-function Toggle({ checked, disabled, onChange }: { checked: boolean; disabled?: boolean; onChange: (value: boolean) => void }) {
+function Toggle({
+  checked,
+  disabled,
+  onChange
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (value: boolean) => void;
+}) {
   return (
     <button
       className={`set-toggle ${checked ? "on" : ""}`}
@@ -91,7 +99,17 @@ function Row({
   );
 }
 
-function NumberField({ value, unit, onChange, disabled }: { value: number; unit: string; onChange: (value: number) => void; disabled?: boolean }) {
+function NumberField({
+  value,
+  unit,
+  onChange,
+  disabled
+}: {
+  value: number;
+  unit: string;
+  onChange: (value: number) => void;
+  disabled?: boolean;
+}) {
   const [text, setText] = useState(String(value));
   return (
     <div className="set-number">
@@ -123,7 +141,10 @@ export function SettingsModal(props: Props) {
 
   function addClientCert() {
     if (!certDraft.host.trim() || !certDraft.certPath || !certDraft.keyPath) return;
-    const next = [...(settings.clientCerts || []), { id: `cert-${crypto.randomUUID()}`, ...certDraft, host: certDraft.host.trim() }];
+    const next = [
+      ...(settings.clientCerts || []),
+      { id: `cert-${crypto.randomUUID()}`, ...certDraft, host: certDraft.host.trim() }
+    ];
     props.onUpdate({ clientCerts: next });
     setCertDraft(EMPTY_CERT);
   }
@@ -135,11 +156,18 @@ export function SettingsModal(props: Props) {
   const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
 
   return (
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && props.onClose()}>
+    <div
+      className="modal-backdrop"
+      onMouseDown={(event) => event.target === event.currentTarget && props.onClose()}
+    >
       <div className="settings-window">
         <nav className="settings-nav">
           {NAV.map((item) => (
-            <button key={item.id} className={`settings-nav-item ${section === item.id ? "active" : ""}`} onClick={() => setSection(item.id)}>
+            <button
+              key={item.id}
+              className={`settings-nav-item ${section === item.id ? "active" : ""}`}
+              onClick={() => setSection(item.id)}
+            >
               {item.icon}
               {item.label}
             </button>
@@ -172,28 +200,53 @@ export function SettingsModal(props: Props) {
                 <Row
                   title="Request timeout"
                   desc="How long a request waits for a response before timing out. Set to 0 to never time out."
-                  control={<NumberField value={settings.requestTimeoutMs} unit="ms" onChange={(v) => props.onUpdate({ requestTimeoutMs: v })} />}
+                  control={
+                    <NumberField
+                      value={settings.requestTimeoutMs}
+                      unit="ms"
+                      onChange={(v) => props.onUpdate({ requestTimeoutMs: v })}
+                    />
+                  }
                 />
                 <Row
                   title="Max response size"
                   desc="Maximum size of a response to download. Set to 0 to download a response of any size."
-                  control={<NumberField value={settings.maxResponseSizeMb} unit="MB" onChange={(v) => props.onUpdate({ maxResponseSizeMb: v })} />}
+                  control={
+                    <NumberField
+                      value={settings.maxResponseSizeMb}
+                      unit="MB"
+                      onChange={(v) => props.onUpdate({ maxResponseSizeMb: v })}
+                    />
+                  }
                 />
                 <Row
                   title="SSL certificate verification"
                   desc="Verify the server's TLS certificate. Turn off to allow self-signed or misconfigured certificates."
-                  control={<Toggle checked={settings.sslVerify} onChange={(v) => props.onUpdate({ sslVerify: v })} />}
+                  control={
+                    <Toggle checked={settings.sslVerify} onChange={(v) => props.onUpdate({ sslVerify: v })} />
+                  }
                 />
                 <Row
                   title="SSL/TLS key log"
                   desc="Enable SSL/TLS session key logging for debugging encrypted connections (requires restart)."
                   disabled
-                  control={<Toggle checked={settings.sslKeyLog} disabled onChange={(v) => props.onUpdate({ sslKeyLog: v })} />}
+                  control={
+                    <Toggle
+                      checked={settings.sslKeyLog}
+                      disabled
+                      onChange={(v) => props.onUpdate({ sslKeyLog: v })}
+                    />
+                  }
                 />
                 <Row
                   title="Disable cookies"
                   desc="Don't capture Set-Cookie headers from responses."
-                  control={<Toggle checked={settings.disableCookies} onChange={(v) => props.onUpdate({ disableCookies: v })} />}
+                  control={
+                    <Toggle
+                      checked={settings.disableCookies}
+                      onChange={(v) => props.onUpdate({ disableCookies: v })}
+                    />
+                  }
                 />
                 <Row
                   title="Response format detection"
@@ -201,11 +254,19 @@ export function SettingsModal(props: Props) {
                   control={
                     <div className="set-radio-group">
                       <label className={`set-radio ${settings.responseFormat === "auto" ? "active" : ""}`}>
-                        <input type="radio" checked={settings.responseFormat === "auto"} onChange={() => props.onUpdate({ responseFormat: "auto" })} />
+                        <input
+                          type="radio"
+                          checked={settings.responseFormat === "auto"}
+                          onChange={() => props.onUpdate({ responseFormat: "auto" })}
+                        />
                         Auto
                       </label>
                       <label className={`set-radio ${settings.responseFormat === "json" ? "active" : ""}`}>
-                        <input type="radio" checked={settings.responseFormat === "json"} onChange={() => props.onUpdate({ responseFormat: "json" })} />
+                        <input
+                          type="radio"
+                          checked={settings.responseFormat === "json"}
+                          onChange={() => props.onUpdate({ responseFormat: "json" })}
+                        />
                         JSON
                       </label>
                     </div>
@@ -306,12 +367,52 @@ export function SettingsModal(props: Props) {
                     </button>
                   }
                 />
-                <Row title="Variables & environments" desc="Manage global, collection, and environment variables." control={<button className="set-btn" onClick={props.onOpenVariables}>Open</button>} />
+                <Row
+                  title="Variables & environments"
+                  desc="Manage global, collection, and environment variables."
+                  control={
+                    <button className="set-btn" onClick={props.onOpenVariables}>
+                      Open
+                    </button>
+                  }
+                />
                 <div className="set-group-title">Import / Export</div>
-                <Row title="Export workspace" desc="Save collections and environments to a single JSON file." control={<button className="set-btn" onClick={props.onExportWorkspace}>Export</button>} />
-                <Row title="Git-friendly export" desc="Write a folder with one stably-ordered file per collection (history excluded) — ideal for version control." control={<button className="set-btn" onClick={props.onExportGit}>Export folder</button>} />
-                <Row title="Import Postman / Orbittest" desc="Import a Postman v2.1 collection or an Orbittest_Client export." control={<button className="set-btn" onClick={props.onImportCollection}>Import</button>} />
-                <Row title="Clear flight recorder" desc="Delete all recorded request history. Cannot be undone." control={<button className="set-btn danger" onClick={props.onClearHistory}>Clear history</button>} />
+                <Row
+                  title="Export workspace"
+                  desc="Save collections and environments to a single JSON file."
+                  control={
+                    <button className="set-btn" onClick={props.onExportWorkspace}>
+                      Export
+                    </button>
+                  }
+                />
+                <Row
+                  title="Git-friendly export"
+                  desc="Write a folder with one stably-ordered file per collection (history excluded) — ideal for version control."
+                  control={
+                    <button className="set-btn" onClick={props.onExportGit}>
+                      Export folder
+                    </button>
+                  }
+                />
+                <Row
+                  title="Import Postman / Orbittest"
+                  desc="Import a Postman v2.1 collection or an Orbittest_Client export."
+                  control={
+                    <button className="set-btn" onClick={props.onImportCollection}>
+                      Import
+                    </button>
+                  }
+                />
+                <Row
+                  title="Clear flight recorder"
+                  desc="Delete all recorded request history. Cannot be undone."
+                  control={
+                    <button className="set-btn danger" onClick={props.onClearHistory}>
+                      Clear history
+                    </button>
+                  }
+                />
               </>
             )}
 
@@ -319,7 +420,10 @@ export function SettingsModal(props: Props) {
               <div className="set-empty">
                 <Blocks size={28} />
                 <strong>No add-ons installed</strong>
-                <span>Add-ons let you extend Orbittest_Client with extra protocols and tools. None are installed yet.</span>
+                <span>
+                  Add-ons let you extend Orbittest_Client with extra protocols and tools. None are installed
+                  yet.
+                </span>
               </div>
             )}
 
@@ -327,20 +431,24 @@ export function SettingsModal(props: Props) {
               <>
                 <div className="set-group-title">TLS certificates</div>
                 <p className="set-note">
-                  Orbittest_Client verifies server certificates by default. To accept self-signed or misconfigured certificates you
-                  can turn off <strong>SSL certificate verification</strong> globally (General), or enable
+                  Orbittest_Client verifies server certificates by default. To accept self-signed or
+                  misconfigured certificates you can turn off <strong>SSL certificate verification</strong>{" "}
+                  globally (General), or enable
                   <strong> Skip TLS verification</strong> on a single request's Settings tab.
                 </p>
                 <Row
                   title="SSL certificate verification"
                   desc="Global default for verifying server TLS certificates."
-                  control={<Toggle checked={settings.sslVerify} onChange={(v) => props.onUpdate({ sslVerify: v })} />}
+                  control={
+                    <Toggle checked={settings.sslVerify} onChange={(v) => props.onUpdate({ sslVerify: v })} />
+                  }
                 />
 
                 <div className="set-group-title">Client certificates (mTLS)</div>
                 <p className="set-note">
-                  Attach a client certificate per host. When a request's host matches, Orbittest_Client presents the certificate
-                  during the TLS handshake. Use <code>*.example.com</code> to match subdomains.
+                  Attach a client certificate per host. When a request's host matches, Orbittest_Client
+                  presents the certificate during the TLS handshake. Use <code>*.example.com</code> to match
+                  subdomains.
                 </p>
 
                 {(settings.clientCerts || []).map((cert) => (
@@ -352,12 +460,18 @@ export function SettingsModal(props: Props) {
                         {cert.passphrase ? " · passphrase" : ""}
                       </span>
                     </div>
-                    <button className="icon-btn danger" title="Remove" onClick={() => removeClientCert(cert.id)}>
+                    <button
+                      className="icon-btn danger"
+                      title="Remove"
+                      onClick={() => removeClientCert(cert.id)}
+                    >
                       <X size={14} />
                     </button>
                   </div>
                 ))}
-                {!(settings.clientCerts || []).length && <p className="set-note muted">No client certificates configured.</p>}
+                {!(settings.clientCerts || []).length && (
+                  <p className="set-note muted">No client certificates configured.</p>
+                )}
 
                 <div className="cert-form">
                   <input
@@ -368,10 +482,16 @@ export function SettingsModal(props: Props) {
                     spellCheck={false}
                   />
                   <div className="cert-form-row">
-                    <button className="set-btn" onClick={() => pickInto("certPath", "Select client certificate (.pem/.crt)")}>
+                    <button
+                      className="set-btn"
+                      onClick={() => pickInto("certPath", "Select client certificate (.pem/.crt)")}
+                    >
                       {certDraft.certPath ? baseName(certDraft.certPath) : "Choose cert…"}
                     </button>
-                    <button className="set-btn" onClick={() => pickInto("keyPath", "Select private key (.pem/.key)")}>
+                    <button
+                      className="set-btn"
+                      onClick={() => pickInto("keyPath", "Select private key (.pem/.key)")}
+                    >
                       {certDraft.keyPath ? baseName(certDraft.keyPath) : "Choose key…"}
                     </button>
                     <input
@@ -381,7 +501,11 @@ export function SettingsModal(props: Props) {
                       value={certDraft.passphrase}
                       onChange={(event) => setCertDraft({ ...certDraft, passphrase: event.target.value })}
                     />
-                    <button className="set-btn" onClick={addClientCert} disabled={!certDraft.host.trim() || !certDraft.certPath || !certDraft.keyPath}>
+                    <button
+                      className="set-btn"
+                      onClick={addClientCert}
+                      disabled={!certDraft.host.trim() || !certDraft.certPath || !certDraft.keyPath}
+                    >
                       Add
                     </button>
                   </div>
@@ -392,7 +516,9 @@ export function SettingsModal(props: Props) {
             {section === "proxy" && (
               <>
                 <div className="set-group-title">Proxy</div>
-                <p className="set-note">Route all requests through an HTTP/HTTPS proxy. Leave blank to connect directly.</p>
+                <p className="set-note">
+                  Route all requests through an HTTP/HTTPS proxy. Leave blank to connect directly.
+                </p>
                 <Row
                   title="Proxy URL"
                   desc="e.g. http://127.0.0.1:8080 or http://user:pass@host:port"
@@ -424,12 +550,19 @@ export function SettingsModal(props: Props) {
                   <Globe size={14} />
                   orbittest.dev
                 </a>
-                <a className="about-link" href="https://github.com/abhay-1994/Orbittest_client" target="_blank" rel="noreferrer">
+                <a
+                  className="about-link"
+                  href="https://github.com/abhay-1994/Orbittest_client"
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   <CodeXml size={14} />
                   Source code on GitHub
                 </a>
                 <UpdatesRow />
-                <p className="set-note muted">Free and open-source, local-first API testing — no account, no cloud.</p>
+                <p className="set-note muted">
+                  Free and open-source, local-first API testing — no account, no cloud.
+                </p>
               </div>
             )}
           </div>

@@ -15,9 +15,15 @@ export type GraphQLInfo = {
  * endpoint. We pull out the operation type + name so the capture list can show "mutation CreateUser"
  * instead of an opaque "POST /graphql".
  */
-export function detectGraphQL(method: string, url: string, headers: Record<string, string>, body: string): GraphQLInfo {
+export function detectGraphQL(
+  method: string,
+  url: string,
+  headers: Record<string, string>,
+  body: string
+): GraphQLInfo {
   const m = (method || "").toUpperCase();
-  const contentType = Object.entries(headers || {}).find(([k]) => k.toLowerCase() === "content-type")?.[1] || "";
+  const contentType =
+    Object.entries(headers || {}).find(([k]) => k.toLowerCase() === "content-type")?.[1] || "";
   const looksLikeEndpoint = /graphql/i.test(url);
   if (m !== "POST" && !looksLikeEndpoint) return { isGraphQL: false };
 
@@ -38,9 +44,14 @@ export function detectGraphQL(method: string, url: string, headers: Record<strin
   if (!query && !looksLikeEndpoint) return { isGraphQL: false };
 
   const match = /\b(query|mutation|subscription)\b\s*([A-Za-z0-9_]*)/.exec(query);
-  const operationType = (match?.[1] as GraphQLInfo["operationType"]) || (query.trim().startsWith("{") ? "query" : undefined);
+  const operationType =
+    (match?.[1] as GraphQLInfo["operationType"]) || (query.trim().startsWith("{") ? "query" : undefined);
   const operationName = opName || match?.[2] || undefined;
-  return { isGraphQL: Boolean(query) || looksLikeEndpoint, operationType, operationName: operationName || undefined };
+  return {
+    isGraphQL: Boolean(query) || looksLikeEndpoint,
+    operationType,
+    operationName: operationName || undefined
+  };
 }
 
 export function isSse(mime: string): boolean {

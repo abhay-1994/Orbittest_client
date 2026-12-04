@@ -48,16 +48,16 @@ describe("computeOrbitScore", () => {
   });
 
   it("penalises stability when the schema drifts", () => {
-    const history = [
-      run({ schemaDiff: [] }),
-      run({ schemaDiff: [{ path: "email", kind: "added" }] })
-    ];
+    const history = [run({ schemaDiff: [] }), run({ schemaDiff: [{ path: "email", kind: "added" }] })];
     const score = computeOrbitScore(history);
     expect(score.stabilityPct).toBe(50);
   });
 
   it("counts errored runs against reliability but not timing", () => {
-    const history = [run({ ok: true, durationMs: 100 }), run({ ok: false, error: "ECONNREFUSED", status: 0 })];
+    const history = [
+      run({ ok: true, durationMs: 100 }),
+      run({ ok: false, error: "ECONNREFUSED", status: 0 })
+    ];
     const score = computeOrbitScore(history);
     expect(score.sampleSize).toBe(2);
     expect(score.avgResponseMs).toBe(100); // errored run excluded from avg

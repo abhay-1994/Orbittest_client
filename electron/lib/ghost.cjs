@@ -131,7 +131,14 @@ function ghostDashboardHtml(scenarios, port) {
   // Escape `<` so a recorded path containing `</script>` can't break out of the inline
   // <script> block — JSON.stringify alone does not neutralise that.
   const seed = JSON.stringify(
-    scenarios.map((s) => ({ method: s.method, path: s.path, pattern: s.pattern || null, status: s.status, delayMs: s.delayMs || 0, hits: s.hits || 0 }))
+    scenarios.map((s) => ({
+      method: s.method,
+      path: s.path,
+      pattern: s.pattern || null,
+      status: s.status,
+      delayMs: s.delayMs || 0,
+      hits: s.hits || 0
+    }))
   ).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -507,85 +514,121 @@ function stopGhostServer() {
 
 async function startGhostServer(routes) {
   await stopGhostServer();
-  const scenarios = (routes || []).filter((route) => route && route.path).map((route) => ({ ...route, hits: 0, _segs: patternSegments(route.pattern) }));
+  const scenarios = (routes || [])
+    .filter((route) => route && route.path)
+    .map((route) => ({ ...route, hits: 0, _segs: patternSegments(route.pattern) }));
   server = http.createServer((req, res) => {
-   try {
-    const url = new URL(req.url, "http://localhost");
-    if (url.pathname === "/__orbit__") {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(ghostDashboardHtml(scenarios, state.port));
-      return;
-    }
-    if (url.pathname === "/__orbit__/logo.png") {
-      const logo = getLogo();
-      if (!logo) {
-        res.writeHead(404);
-        res.end();
+    try {
+      const url = new URL(req.url, "http://localhost");
+      if (url.pathname === "/__orbit__") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        res.end(ghostDashboardHtml(scenarios, state.port));
         return;
       }
-      res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" });
-      res.end(logo);
-      return;
-    }
-    // Live state feed the dashboard polls for fresh hit counts, uptime, and activity.
-    if (url.pathname === "/__orbit__/state") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(
-        JSON.stringify({
-          responsesServed: state.responsesServed || 0,
-          startedAt: state.startedAt || Date.now(),
-          log: state.log || [],
-          routes: scenarios.map((s) => ({ method: s.method, path: s.path, pattern: s.pattern || null, status: s.status, delayMs: s.delayMs || 0, hits: s.hits || 0 }))
-        })
-      );
-      return;
-    }
-    // Exact literal matches win; dynamic-param patterns (/users/:id) are the fallback so a
-    // single recorded /users/1 also serves /users/2, /users/42, etc.
-    const scenario =
-      scenarios.find((item) => item.path === url.pathname && item.method === req.method) ||
-      scenarios.find((item) => item.path === url.pathname) ||
-      scenarios.find((item) => item._segs && item.method === req.method && matchSegments(item._segs, url.pathname)) ||
-      scenarios.find((item) => item._segs && matchSegments(item._segs, url.pathname));
-    if (!scenario) {
-      recordHit({ method: req.method, path: url.pathname, status: 404, ms: 0, ts: Date.now() });
-      res.writeHead(404, { "content-type": "application/json", "x-orbittest-ghost": "true" });
-      res.end(JSON.stringify({ error: "No ghost route matches this path.", routes: scenarios.map((s) => `${s.method} ${s.pattern || s.path}`) }, null, 2));
-      return;
-    }
-    scenario.hits = (scenario.hits || 0) + 1;
-    state.responsesServed = (state.responsesServed || 0) + 1;
-    // Clamp the delay to a sane 0–60s so a bad value can't NaN the timer or hang a socket.
-    const ms = Math.min(Math.max(Number(scenario.delayMs) || 0, 0), 60000);
-    recordHit({ method: req.method, path: url.pathname, status: scenario.status || 200, ms, ts: Date.now() });
-    // When matched via a dynamic pattern, echo the requested id into the recorded body so
-    // /users/2 reads as user 2 rather than the recorded user 1.
-    let body = scenario.body ?? { message: "Orbittest_Client Ghost response" };
-    if (scenario._segs && scenario.pattern && scenario.path !== url.pathname) {
-      body = echoParams(body, extractParams(scenario.pattern, scenario.path), extractParams(scenario.pattern, url.pathname));
-    }
-    setTimeout(() => {
-      // The timer fires outside the request try/catch, so guard the write here too.
-      try {
-        res.writeHead(scenario.status || 200, {
-          "content-type": "application/json",
-          "access-control-allow-origin": "*",
-          "x-orbittest-ghost": "true"
-        });
-        res.end(JSON.stringify(body, null, 2));
-      } catch {
-        try {
-          res.destroy();
-        } catch {
-          /* socket already gone */
+      if (url.pathname === "/__orbit__/logo.png") {
+        const logo = getLogo();
+        if (!logo) {
+          res.writeHead(404);
+          res.end();
+          return;
         }
+        res.writeHead(200, { "content-type": "image/png", "cache-control": "max-age=86400" });
+        res.end(logo);
+        return;
       }
-    }, ms);
-   } catch (error) {
+      // Live state feed the dashboard polls for fresh hit counts, uptime, and activity.
+      if (url.pathname === "/__orbit__/state") {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            responsesServed: state.responsesServed || 0,
+            startedAt: state.startedAt || Date.now(),
+            log: state.log || [],
+            routes: scenarios.map((s) => ({
+              method: s.method,
+              path: s.path,
+              pattern: s.pattern || null,
+              status: s.status,
+              delayMs: s.delayMs || 0,
+              hits: s.hits || 0
+            }))
+          })
+        );
+        return;
+      }
+      // Exact literal matches win; dynamic-param patterns (/users/:id) are the fallback so a
+      // single recorded /users/1 also serves /users/2, /users/42, etc.
+      const scenario =
+        scenarios.find((item) => item.path === url.pathname && item.method === req.method) ||
+        scenarios.find((item) => item.path === url.pathname) ||
+        scenarios.find(
+          (item) => item._segs && item.method === req.method && matchSegments(item._segs, url.pathname)
+        ) ||
+        scenarios.find((item) => item._segs && matchSegments(item._segs, url.pathname));
+      if (!scenario) {
+        recordHit({ method: req.method, path: url.pathname, status: 404, ms: 0, ts: Date.now() });
+        res.writeHead(404, { "content-type": "application/json", "x-orbittest-ghost": "true" });
+        res.end(
+          JSON.stringify(
+            {
+              error: "No ghost route matches this path.",
+              routes: scenarios.map((s) => `${s.method} ${s.pattern || s.path}`)
+            },
+            null,
+            2
+          )
+        );
+        return;
+      }
+      scenario.hits = (scenario.hits || 0) + 1;
+      state.responsesServed = (state.responsesServed || 0) + 1;
+      // Clamp the delay to a sane 0–60s so a bad value can't NaN the timer or hang a socket.
+      const ms = Math.min(Math.max(Number(scenario.delayMs) || 0, 0), 60000);
+      recordHit({
+        method: req.method,
+        path: url.pathname,
+        status: scenario.status || 200,
+        ms,
+        ts: Date.now()
+      });
+      // When matched via a dynamic pattern, echo the requested id into the recorded body so
+      // /users/2 reads as user 2 rather than the recorded user 1.
+      let body = scenario.body ?? { message: "Orbittest_Client Ghost response" };
+      if (scenario._segs && scenario.pattern && scenario.path !== url.pathname) {
+        body = echoParams(
+          body,
+          extractParams(scenario.pattern, scenario.path),
+          extractParams(scenario.pattern, url.pathname)
+        );
+      }
+      setTimeout(() => {
+        // The timer fires outside the request try/catch, so guard the write here too.
+        try {
+          res.writeHead(scenario.status || 200, {
+            "content-type": "application/json",
+            "access-control-allow-origin": "*",
+            "x-orbittest-ghost": "true"
+          });
+          res.end(JSON.stringify(body, null, 2));
+        } catch {
+          try {
+            res.destroy();
+          } catch {
+            /* socket already gone */
+          }
+        }
+      }, ms);
+    } catch (error) {
       // Never let a malformed request take the server (and the app) down — fail soft with a 500.
       try {
         res.writeHead(500, { "content-type": "application/json", "x-orbittest-ghost": "true" });
-        res.end(JSON.stringify({ error: "Ghost server error", detail: String(error && error.message || error) }, null, 2));
+        res.end(
+          JSON.stringify(
+            { error: "Ghost server error", detail: String((error && error.message) || error) },
+            null,
+            2
+          )
+        );
       } catch {
         /* response already started or socket gone — nothing more to do */
       }

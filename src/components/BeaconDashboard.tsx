@@ -143,7 +143,10 @@ function statusTone(row: BeaconRow): string {
 }
 
 function methodClass(method: string): string {
-  return { GET: "get", POST: "post", PUT: "put", PATCH: "patch", DELETE: "delete" }[method.toUpperCase()] || "other";
+  return (
+    { GET: "get", POST: "post", PUT: "put", PATCH: "patch", DELETE: "delete" }[method.toUpperCase()] ||
+    "other"
+  );
 }
 
 // ---------- status donut ----------
@@ -207,7 +210,10 @@ function Histogram({ bins }: { bins: BeaconMetrics["histogram"] }) {
       {bins.map((b) => (
         <div className="bd-hist-col" key={b.label} title={`${b.label}: ${b.count}`}>
           <div className="bd-hist-bar-track">
-            <div className="bd-hist-bar" style={{ height: `${b.count ? Math.max(3, (b.count / max) * 100) : 0}%` }} />
+            <div
+              className="bd-hist-bar"
+              style={{ height: `${b.count ? Math.max(3, (b.count / max) * 100) : 0}%` }}
+            />
           </div>
           <span className="bd-hist-count">{b.count || ""}</span>
           <span className="bd-hist-label">{b.label}</span>
@@ -245,7 +251,16 @@ function OrbitMap({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: string
         <circle cx={cx} cy={cy} r={ring} className="bd-orbit-ring" />
         <circle cx={cx} cy={cy} r={ring * 0.62} className="bd-orbit-ring faint" />
         {nodes.map((nNode) => (
-          <line key={`e-${nNode.host}`} x1={cx} y1={cy} x2={nNode.x} y2={nNode.y} stroke={nNode.color} strokeOpacity="0.32" strokeWidth={nNode.width} />
+          <line
+            key={`e-${nNode.host}`}
+            x1={cx}
+            y1={cy}
+            x2={nNode.x}
+            y2={nNode.y}
+            stroke={nNode.color}
+            strokeOpacity="0.32"
+            strokeWidth={nNode.width}
+          />
         ))}
         <circle cx={cx} cy={cy} r="26" className="bd-orbit-hub" />
         <circle cx={cx} cy={cy} r="26" className="bd-orbit-hub-ring" />
@@ -258,8 +273,20 @@ function OrbitMap({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: string
         {nodes.map((nNode) => {
           const labelRight = nNode.x >= cx;
           return (
-            <g key={`n-${nNode.host}`} className={onPick ? "bd-orbit-node" : ""} onClick={() => onPick?.(nNode.host)}>
-              <circle cx={nNode.x} cy={nNode.y} r={nNode.r} fill={nNode.color} fillOpacity="0.16" stroke={nNode.color} strokeWidth="1.5" />
+            <g
+              key={`n-${nNode.host}`}
+              className={onPick ? "bd-orbit-node" : ""}
+              onClick={() => onPick?.(nNode.host)}
+            >
+              <circle
+                cx={nNode.x}
+                cy={nNode.y}
+                r={nNode.r}
+                fill={nNode.color}
+                fillOpacity="0.16"
+                stroke={nNode.color}
+                strokeWidth="1.5"
+              />
               <circle cx={nNode.x} cy={nNode.y} r={Math.max(2.5, nNode.r * 0.28)} fill={nNode.color} />
               <text
                 x={labelRight ? nNode.x + nNode.r + 6 : nNode.x - nNode.r - 6}
@@ -279,7 +306,19 @@ function OrbitMap({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: string
 
 // ---------- stat card ----------
 
-function StatCard({ icon, label, value, sub, tone }: { icon: React.ReactNode; label: string; value: string; sub?: string; tone?: string }) {
+function StatCard({
+  icon,
+  label,
+  value,
+  sub,
+  tone
+}: {
+  icon: React.ReactNode;
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: string;
+}) {
   return (
     <div className={`bd-stat ${tone ? `tone-${tone}` : ""}`}>
       <div className="bd-stat-top">
@@ -292,7 +331,17 @@ function StatCard({ icon, label, value, sub, tone }: { icon: React.ReactNode; la
   );
 }
 
-function DeltaChip({ label, value, format, goodWhenNegative }: { label: string; value: number; format: (v: number) => string; goodWhenNegative: boolean }) {
+function DeltaChip({
+  label,
+  value,
+  format,
+  goodWhenNegative
+}: {
+  label: string;
+  value: number;
+  format: (v: number) => string;
+  goodWhenNegative: boolean;
+}) {
   const flat = Math.abs(value) < 1e-9;
   const good = goodWhenNegative ? value < 0 : value > 0;
   const tone = flat ? "flat" : good ? "good" : "bad";
@@ -304,7 +353,17 @@ function DeltaChip({ label, value, format, goodWhenNegative }: { label: string; 
   );
 }
 
-function Panel({ title, hint, span, children }: { title: React.ReactNode; hint?: React.ReactNode; span?: boolean; children: React.ReactNode }) {
+function Panel({
+  title,
+  hint,
+  span,
+  children
+}: {
+  title: React.ReactNode;
+  hint?: React.ReactNode;
+  span?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <section className={`bd-panel ${span ? "span2" : ""}`}>
       <div className="bd-panel-head">
@@ -318,9 +377,21 @@ function Panel({ title, hint, span, children }: { title: React.ReactNode; hint?:
 
 // ---------- request list (slowest / errors) ----------
 
-function RequestList({ rows, kind, onInspect }: { rows: BeaconRow[]; kind: "slow" | "error"; onInspect?: (id: string) => void }) {
+function RequestList({
+  rows,
+  kind,
+  onInspect
+}: {
+  rows: BeaconRow[];
+  kind: "slow" | "error";
+  onInspect?: (id: string) => void;
+}) {
   if (!rows.length) {
-    return <p className="bd-muted">{kind === "error" ? "No failed requests in this window. 🎉" : "No transactions yet."}</p>;
+    return (
+      <p className="bd-muted">
+        {kind === "error" ? "No failed requests in this window. 🎉" : "No transactions yet."}
+      </p>
+    );
   }
   return (
     <div className="bd-reqlist">
@@ -347,10 +418,18 @@ function HostBars({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: string
   return (
     <div className="bd-hostbars">
       {top.map((h) => (
-        <button className="bd-hostbar" key={h.host} onClick={() => onPick?.(h.host)} title="Filter Traffic to this host">
+        <button
+          className="bd-hostbar"
+          key={h.host}
+          onClick={() => onPick?.(h.host)}
+          title="Filter Traffic to this host"
+        >
           <span className="bd-hostbar-name">{h.host}</span>
           <span className="bd-hostbar-track">
-            <span className="bd-hostbar-fill" style={{ width: `${(h.count / max) * 100}%`, background: hostHealth(h.errorRate) }} />
+            <span
+              className="bd-hostbar-fill"
+              style={{ width: `${(h.count / max) * 100}%`, background: hostHealth(h.errorRate) }}
+            />
           </span>
           <span className="bd-hostbar-val">{fmtCount(h.count)}</span>
         </button>
@@ -361,7 +440,17 @@ function HostBars({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: string
 
 // ---------- endpoints table (sortable) ----------
 
-function SortHeader({ k, label, sort, onSort }: { k: SortKey; label: string; sort: SortKey; onSort: (k: SortKey) => void }) {
+function SortHeader({
+  k,
+  label,
+  sort,
+  onSort
+}: {
+  k: SortKey;
+  label: string;
+  sort: SortKey;
+  onSort: (k: SortKey) => void;
+}) {
   return (
     <button className={`bd-th num ${sort === k ? "on" : ""}`} onClick={() => onSort(k)}>
       {label}
@@ -370,7 +459,13 @@ function SortHeader({ k, label, sort, onSort }: { k: SortKey; label: string; sor
   );
 }
 
-function EndpointTable({ endpoints, onPick }: { endpoints: EndpointStat[]; onPick?: (host: string) => void }) {
+function EndpointTable({
+  endpoints,
+  onPick
+}: {
+  endpoints: EndpointStat[];
+  onPick?: (host: string) => void;
+}) {
   const [sort, setSort] = useState<SortKey>("count");
   const sorted = useMemo(() => {
     const copy = endpoints.slice();
@@ -390,7 +485,12 @@ function EndpointTable({ endpoints, onPick }: { endpoints: EndpointStat[]; onPic
         <SortHeader k="bytes" label="Data" sort={sort} onSort={setSort} />
       </div>
       {sorted.map((e) => (
-        <div className="bd-table-row" key={e.key} onClick={() => onPick?.(e.host)} title="Filter Traffic to this host">
+        <div
+          className="bd-table-row"
+          key={e.key}
+          onClick={() => onPick?.(e.host)}
+          title="Filter Traffic to this host"
+        >
           <span className="bd-ep">
             <span className={`bd-ep-m ${methodClass(e.method)}`}>{e.method}</span>
             <span className="bd-ep-host">{e.host}</span>
@@ -402,7 +502,9 @@ function EndpointTable({ endpoints, onPick }: { endpoints: EndpointStat[]; onPic
             <span className="bd-ep-bar" style={{ width: `${(e.count / maxCount) * 100}%` }} />
             <em>{fmtCount(e.count)}</em>
           </span>
-          <span className={`num ${e.errorRate > 0 ? "bd-bad" : "bd-dim"}`}>{e.errorRate > 0 ? fmtPct(e.errorRate) : "—"}</span>
+          <span className={`num ${e.errorRate > 0 ? "bd-bad" : "bd-dim"}`}>
+            {e.errorRate > 0 ? fmtPct(e.errorRate) : "—"}
+          </span>
           <span className="num">{fmtMs(e.avg)}</span>
           <span className="num">{fmtMs(e.p95)}</span>
           <span className="num bd-dim">{fmtBytes(e.bytes)}</span>
@@ -414,7 +516,15 @@ function EndpointTable({ endpoints, onPick }: { endpoints: EndpointStat[]; onPic
 
 // ---------- a small clickable request row reused by several panels ----------
 
-function ReqRow({ r, onInspect, trailing }: { r: BeaconRow; onInspect?: (id: string) => void; trailing: React.ReactNode }) {
+function ReqRow({
+  r,
+  onInspect,
+  trailing
+}: {
+  r: BeaconRow;
+  onInspect?: (id: string) => void;
+  trailing: React.ReactNode;
+}) {
   return (
     <button className="bd-req" onClick={() => onInspect?.(r.id)} title="Open in Traffic">
       <span className={`bd-ep-m ${methodClass(r.method)}`}>{r.method}</span>
@@ -448,7 +558,16 @@ function ExposedSecrets({ report, onInspect }: { report: SecretReport; onInspect
       </div>
       <div className="bd-reqlist">
         {report.affected.map((r) => (
-          <ReqRow key={r.id} r={r} onInspect={onInspect} trailing={<span className="bd-req-secret">{r.secrets.length} finding{r.secrets.length === 1 ? "" : "s"}</span>} />
+          <ReqRow
+            key={r.id}
+            r={r}
+            onInspect={onInspect}
+            trailing={
+              <span className="bd-req-secret">
+                {r.secrets.length} finding{r.secrets.length === 1 ? "" : "s"}
+              </span>
+            }
+          />
         ))}
       </div>
     </div>
@@ -471,7 +590,11 @@ function ThirdPartySplit({ report }: { report: ThirdPartyReport }) {
     <div className="bd-tp">
       <div className="bd-tp-bar">
         {segs.map((s) => (
-          <span key={s.key} style={{ width: `${(s.count / total) * 100}%`, background: s.color }} title={`${s.label}: ${s.count}`} />
+          <span
+            key={s.key}
+            style={{ width: `${(s.count / total) * 100}%`, background: s.color }}
+            title={`${s.label}: ${s.count}`}
+          />
         ))}
       </div>
       <ul className="bd-legend">
@@ -487,7 +610,8 @@ function ThirdPartySplit({ report }: { report: ThirdPartyReport }) {
       <p className="bd-tp-note">
         {report.firstParty ? (
           <>
-            First party inferred as <strong>{report.firstParty}</strong> · {fmtPct(report.thirdPartyRequests / total)} of requests went to third parties.
+            First party inferred as <strong>{report.firstParty}</strong> ·{" "}
+            {fmtPct(report.thirdPartyRequests / total)} of requests went to third parties.
           </>
         ) : (
           "Best-effort split — a proxy sees destinations, not which app made each call."
@@ -499,7 +623,13 @@ function ThirdPartySplit({ report }: { report: ThirdPartyReport }) {
 
 // ---------- compression & cache audit ----------
 
-function CompressionAuditPanel({ audit, onInspect }: { audit: CompressionAudit; onInspect?: (id: string) => void }) {
+function CompressionAuditPanel({
+  audit,
+  onInspect
+}: {
+  audit: CompressionAudit;
+  onInspect?: (id: string) => void;
+}) {
   if (!audit.uncompressed.length && !audit.uncacheable.length) {
     return (
       <div className="bd-allclear">
@@ -515,7 +645,12 @@ function CompressionAuditPanel({ audit, onInspect }: { audit: CompressionAudit; 
             <FileWarning size={13} /> Uncompressed text · ~{fmtBytes(audit.uncompressedBytes)} could shrink
           </div>
           {audit.uncompressed.map((f) => (
-            <button key={`u-${f.id}`} className="bd-audit-row" onClick={() => onInspect?.(f.id)} title="Open in Traffic">
+            <button
+              key={`u-${f.id}`}
+              className="bd-audit-row"
+              onClick={() => onInspect?.(f.id)}
+              title="Open in Traffic"
+            >
               <span className="bd-audit-path" title={`${f.host}${f.path}`}>
                 {f.host}
                 {f.path}
@@ -531,7 +666,12 @@ function CompressionAuditPanel({ audit, onInspect }: { audit: CompressionAudit; 
             <Database size={13} /> Static assets without cache headers
           </div>
           {audit.uncacheable.map((f) => (
-            <button key={`c-${f.id}`} className="bd-audit-row" onClick={() => onInspect?.(f.id)} title="Open in Traffic">
+            <button
+              key={`c-${f.id}`}
+              className="bd-audit-row"
+              onClick={() => onInspect?.(f.id)}
+              title="Open in Traffic"
+            >
               <span className="bd-audit-path" title={`${f.host}${f.path}`}>
                 {f.host}
                 {f.path}
@@ -570,7 +710,13 @@ function ContentTypes({ data }: { data: ContentTypeDatum[] }) {
             {d.family}
           </span>
           <span className="bd-ct-track">
-            <span className="bd-ct-fill" style={{ width: `${(d.bytes / maxBytes) * 100}%`, background: FAMILY_COLOR[d.family] || "#64748b" }} />
+            <span
+              className="bd-ct-fill"
+              style={{
+                width: `${(d.bytes / maxBytes) * 100}%`,
+                background: FAMILY_COLOR[d.family] || "#64748b"
+              }}
+            />
           </span>
           <span className="bd-ct-bytes">{fmtBytes(d.bytes)}</span>
           <span className="bd-ct-count">{fmtCount(d.count)}</span>
@@ -582,7 +728,13 @@ function ContentTypes({ data }: { data: ContentTypeDatum[] }) {
 
 // ---------- grouped errors ----------
 
-function GroupedErrorsPanel({ groups, onInspect }: { groups: ErrorGroup[]; onInspect?: (id: string) => void }) {
+function GroupedErrorsPanel({
+  groups,
+  onInspect
+}: {
+  groups: ErrorGroup[];
+  onInspect?: (id: string) => void;
+}) {
   if (!groups.length) {
     return (
       <div className="bd-allclear">
@@ -593,8 +745,15 @@ function GroupedErrorsPanel({ groups, onInspect }: { groups: ErrorGroup[]; onIns
   return (
     <div className="bd-reqlist">
       {groups.map((g) => (
-        <button key={g.key} className="bd-req" onClick={() => onInspect?.(g.sampleId)} title="Open the latest example in Traffic">
-          <span className={`bd-req-status ${g.label === "ERR" || g.status >= 500 ? "err" : "warn"}`}>{g.label}</span>
+        <button
+          key={g.key}
+          className="bd-req"
+          onClick={() => onInspect?.(g.sampleId)}
+          title="Open the latest example in Traffic"
+        >
+          <span className={`bd-req-status ${g.label === "ERR" || g.status >= 500 ? "err" : "warn"}`}>
+            {g.label}
+          </span>
           <span className="bd-req-url">
             <span className={`bd-ep-m ${methodClass(g.method)}`}>{g.method}</span>
             <span className="bd-req-host">{g.host}</span>
@@ -639,7 +798,13 @@ function Honeycomb({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: strin
           return (
             <g key={h.host} className={onPick ? "bd-honey-cell" : ""} onClick={() => onPick?.(h.host)}>
               <title>{`${h.host} — ${fmtCount(h.count)} req · ${fmtPct(h.errorRate)} errors · p95 ${fmtMs(h.p95)}`}</title>
-              <polygon points={hexPoints(h.cx, h.cy)} fill={color} fillOpacity="0.18" stroke={color} strokeWidth="1.5" />
+              <polygon
+                points={hexPoints(h.cx, h.cy)}
+                fill={color}
+                fillOpacity="0.18"
+                stroke={color}
+                strokeWidth="1.5"
+              />
               <text x={h.cx} y={h.cy - 2} className="bd-honey-name" textAnchor="middle">
                 {short.length > 8 ? `${short.slice(0, 7)}…` : short}
               </text>
@@ -651,9 +816,15 @@ function Honeycomb({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: strin
         })}
       </svg>
       <div className="bd-honey-legend">
-        <span><i style={{ background: "#22c55e" }} /> healthy</span>
-        <span><i style={{ background: "#fbbf24" }} /> elevated errors</span>
-        <span><i style={{ background: "#f87171" }} /> critical</span>
+        <span>
+          <i style={{ background: "#22c55e" }} /> healthy
+        </span>
+        <span>
+          <i style={{ background: "#fbbf24" }} /> elevated errors
+        </span>
+        <span>
+          <i style={{ background: "#f87171" }} /> critical
+        </span>
       </div>
     </div>
   );
@@ -729,13 +900,18 @@ function ScopePicker({
       setActive((a) => Math.max(a - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      pick(active === 0 ? null : filtered[active - 1]?.key ?? null);
+      pick(active === 0 ? null : (filtered[active - 1]?.key ?? null));
     }
   };
 
   return (
     <div className="bd-scope" ref={ref}>
-      <button className={`bd-scope-btn ${value ? "on" : ""}`} onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open}>
+      <button
+        className={`bd-scope-btn ${value ? "on" : ""}`}
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
         <Globe size={13} />
         <span className="bd-scope-label" title={value || "All traffic"}>
           {value || "All traffic"}
@@ -808,7 +984,11 @@ function ScopePicker({
                 {value === o.key && <Check size={13} />}
               </button>
             ))}
-            {!filtered.length && <div className="bd-scope-nomatch">No {mode === "domain" ? "sites" : "hosts"} match “{q}”.</div>}
+            {!filtered.length && (
+              <div className="bd-scope-nomatch">
+                No {mode === "domain" ? "sites" : "hosts"} match “{q}”.
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -872,7 +1052,8 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
   // session-wide totals from the main process (which survive ring-buffer eviction). The moment a
   // scope or time window is applied — or there are no lifetime aggregates — fall back to the
   // exact in-buffer numbers for the filtered subset.
-  const lifeSummary: MetricsSummary | null = lifetime && lifetime.transactions > 0 ? summarizeLifetime(lifetime, apdexT) : null;
+  const lifeSummary: MetricsSummary | null =
+    lifetime && lifetime.transactions > 0 ? summarizeLifetime(lifetime, apdexT) : null;
   const unfiltered = !scopeValue && windowMs === 0;
   const usingLifetime = unfiltered && lifeSummary != null;
   const displaySummary = usingLifetime && lifeSummary ? lifeSummary : summary;
@@ -903,7 +1084,10 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
 
   const toolbar = (
     <div className="bd-toolbar">
-      <span className={`bd-livedot ${running ? "on" : ""}`} title={running ? "Live — updating as traffic arrives" : "Paused"}>
+      <span
+        className={`bd-livedot ${running ? "on" : ""}`}
+        title={running ? "Live — updating as traffic arrives" : "Paused"}
+      >
         <span /> {running ? "Live" : "Paused"}
       </span>
       <ScopePicker
@@ -958,43 +1142,93 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
       {toolbar}
 
       <div className="bd-stat-grid">
-        <StatCard icon={<Layers size={15} />} label="Requests" value={fmtCount(displaySummary.total)} sub={displaySummary.tunnels ? `+ ${fmtCount(displaySummary.tunnels)} tunnels` : "HTTP transactions"} />
-        <StatCard icon={<TrendingUp size={15} />} label="Throughput" value={fmtRate(displaySummary.rpm)} sub="req / min (avg)" />
-        <StatCard icon={<AlertTriangle size={15} />} label="Error rate" value={fmtPct(displaySummary.errorRate)} sub={`${fmtCount(displaySummary.errorCount)} of ${fmtCount(displaySummary.total)}`} tone={errorTone(displaySummary.errorRate)} />
-        <StatCard icon={<Timer size={15} />} label="p95 latency" value={`${fmtMs(displaySummary.latency.p95)}${approxFlag}`} sub={`p50 ${fmtMs(displaySummary.latency.p50)} · p99 ${fmtMs(displaySummary.latency.p99)}`} />
-        <StatCard icon={<Gauge size={15} />} label="Apdex" value={`${displaySummary.apdex.toFixed(2)}${approxFlag}`} sub={`T = ${displaySummary.apdexT} ms`} tone={apdexTone(displaySummary.apdex)} />
-        <StatCard icon={<Wifi size={15} />} label="Data" value={fmtBytes(displaySummary.bytes)} sub="response payload" />
+        <StatCard
+          icon={<Layers size={15} />}
+          label="Requests"
+          value={fmtCount(displaySummary.total)}
+          sub={displaySummary.tunnels ? `+ ${fmtCount(displaySummary.tunnels)} tunnels` : "HTTP transactions"}
+        />
+        <StatCard
+          icon={<TrendingUp size={15} />}
+          label="Throughput"
+          value={fmtRate(displaySummary.rpm)}
+          sub="req / min (avg)"
+        />
+        <StatCard
+          icon={<AlertTriangle size={15} />}
+          label="Error rate"
+          value={fmtPct(displaySummary.errorRate)}
+          sub={`${fmtCount(displaySummary.errorCount)} of ${fmtCount(displaySummary.total)}`}
+          tone={errorTone(displaySummary.errorRate)}
+        />
+        <StatCard
+          icon={<Timer size={15} />}
+          label="p95 latency"
+          value={`${fmtMs(displaySummary.latency.p95)}${approxFlag}`}
+          sub={`p50 ${fmtMs(displaySummary.latency.p50)} · p99 ${fmtMs(displaySummary.latency.p99)}`}
+        />
+        <StatCard
+          icon={<Gauge size={15} />}
+          label="Apdex"
+          value={`${displaySummary.apdex.toFixed(2)}${approxFlag}`}
+          sub={`T = ${displaySummary.apdexT} ms`}
+          tone={apdexTone(displaySummary.apdex)}
+        />
+        <StatCard
+          icon={<Wifi size={15} />}
+          label="Data"
+          value={fmtBytes(displaySummary.bytes)}
+          sub="response payload"
+        />
       </div>
 
       {(usingLifetime || !unfiltered) && (
-      <div className="bd-coverage">
-        {usingLifetime ? (
-          lifetime?.capped ? (
-            <>
-              <strong>Cards show whole-session totals</strong> ({fmtCount(displaySummary.total)} requests). The charts and tables below
-              reflect the most recent {fmtCount(bufferCount)} exchanges kept in memory; “≈” marks histogram-estimated percentiles.
-            </>
+        <div className="bd-coverage">
+          {usingLifetime ? (
+            lifetime?.capped ? (
+              <>
+                <strong>Cards show whole-session totals</strong> ({fmtCount(displaySummary.total)} requests).
+                The charts and tables below reflect the most recent {fmtCount(bufferCount)} exchanges kept in
+                memory; “≈” marks histogram-estimated percentiles.
+              </>
+            ) : (
+              <>
+                Whole session · {fmtCount(displaySummary.total)} requests. “≈” marks histogram-estimated
+                percentiles.
+              </>
+            )
           ) : (
-            <>Whole session · {fmtCount(displaySummary.total)} requests. “≈” marks histogram-estimated percentiles.</>
-          )
-        ) : (
-          <>
-            <strong>Filtered view</strong>
-            {scopeValue ? ` · site: ${scopeValue}` : ""}
-            {windowMs ? ` · last ${WINDOWS.find((w) => w.ms === windowMs)?.label}` : ""} · stats reflect {fmtCount(summary.total)} matching
-            exchange{summary.total === 1 ? "" : "s"} in the buffer.
-          </>
-        )}
-      </div>
+            <>
+              <strong>Filtered view</strong>
+              {scopeValue ? ` · site: ${scopeValue}` : ""}
+              {windowMs ? ` · last ${WINDOWS.find((w) => w.ms === windowMs)?.label}` : ""} · stats reflect{" "}
+              {fmtCount(summary.total)} matching exchange{summary.total === 1 ? "" : "s"} in the buffer.
+            </>
+          )}
+        </div>
       )}
 
       <div className="bd-monitor">
         <label className={`bd-mon-alert ${alertOn ? "on" : ""}`}>
           <input type="checkbox" checked={alertOn} onChange={(e) => setAlertOn(e.target.checked)} />
           <Bell size={13} /> Alert when error rate &gt;
-          <input className="bd-mon-num" type="number" min={0} value={alertErr} onChange={(e) => setAlertErr(Number(e.target.value))} />%
-          or p95 &gt;
-          <input className="bd-mon-num wide" type="number" min={0} step={100} value={alertP95} onChange={(e) => setAlertP95(Number(e.target.value))} />ms
+          <input
+            className="bd-mon-num"
+            type="number"
+            min={0}
+            value={alertErr}
+            onChange={(e) => setAlertErr(Number(e.target.value))}
+          />
+          % or p95 &gt;
+          <input
+            className="bd-mon-num wide"
+            type="number"
+            min={0}
+            step={100}
+            value={alertP95}
+            onChange={(e) => setAlertP95(Number(e.target.value))}
+          />
+          ms
         </label>
         <div className="bd-mon-baseline">
           {baseline ? (
@@ -1002,15 +1236,34 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
               <span className="bd-mon-bl-label">
                 <Flag size={12} /> vs baseline
               </span>
-              <DeltaChip label="err" value={bDelta!.err} format={(v) => `${(v * 100).toFixed(1)}pt`} goodWhenNegative />
-              <DeltaChip label="p95" value={bDelta!.p95} format={(v) => `${v >= 0 ? "+" : ""}${Math.round(v)}ms`} goodWhenNegative />
-              <DeltaChip label="rpm" value={bDelta!.rpm} format={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`} goodWhenNegative={false} />
+              <DeltaChip
+                label="err"
+                value={bDelta!.err}
+                format={(v) => `${(v * 100).toFixed(1)}pt`}
+                goodWhenNegative
+              />
+              <DeltaChip
+                label="p95"
+                value={bDelta!.p95}
+                format={(v) => `${v >= 0 ? "+" : ""}${Math.round(v)}ms`}
+                goodWhenNegative
+              />
+              <DeltaChip
+                label="rpm"
+                value={bDelta!.rpm}
+                format={(v) => `${v >= 0 ? "+" : ""}${v.toFixed(1)}`}
+                goodWhenNegative={false}
+              />
               <button className="bd-mon-link" onClick={() => setBaseline(null)}>
                 clear
               </button>
             </>
           ) : (
-            <button className="bd-mon-link" onClick={() => setBaseline(displaySummary)} title="Snapshot current metrics to compare against">
+            <button
+              className="bd-mon-link"
+              onClick={() => setBaseline(displaySummary)}
+              title="Snapshot current metrics to compare against"
+            >
               <Flag size={12} /> Set baseline
             </button>
           )}
@@ -1020,13 +1273,29 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
       {(errBreach || p95Breach) && (
         <div className="bd-breach">
           <AlertTriangle size={14} />
-          {errBreach && <span>Error rate {fmtPct(displaySummary.errorRate)} exceeds {alertErr}%.</span>}
-          {p95Breach && <span>p95 latency {fmtMs(displaySummary.latency.p95)} exceeds {alertP95}ms.</span>}
+          {errBreach && (
+            <span>
+              Error rate {fmtPct(displaySummary.errorRate)} exceeds {alertErr}%.
+            </span>
+          )}
+          {p95Breach && (
+            <span>
+              p95 latency {fmtMs(displaySummary.latency.p95)} exceeds {alertP95}ms.
+            </span>
+          )}
         </div>
       )}
 
       <div className="bd-grid">
-        <Panel title={<><ShieldAlert size={13} /> Exposed secrets in traffic</>} hint={secrets.affectedCount ? `${fmtCount(secrets.affectedCount)} affected` : "Secret Guard"} span>
+        <Panel
+          title={
+            <>
+              <ShieldAlert size={13} /> Exposed secrets in traffic
+            </>
+          }
+          hint={secrets.affectedCount ? `${fmtCount(secrets.affectedCount)} affected` : "Secret Guard"}
+          span
+        >
           <ExposedSecrets report={secrets} onInspect={onInspect} />
         </Panel>
 
@@ -1046,11 +1315,25 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
           <OrbitMap hosts={hosts} onPick={onFilterHost} />
         </Panel>
 
-        <Panel title={<><Zap size={13} /> Slowest transactions</>} hint="click to inspect">
+        <Panel
+          title={
+            <>
+              <Zap size={13} /> Slowest transactions
+            </>
+          }
+          hint="click to inspect"
+        >
           <RequestList rows={slowRows} kind="slow" onInspect={onInspect} />
         </Panel>
 
-        <Panel title={<><AlertTriangle size={13} /> Recent errors</>} hint="click to inspect">
+        <Panel
+          title={
+            <>
+              <AlertTriangle size={13} /> Recent errors
+            </>
+          }
+          hint="click to inspect"
+        >
           <RequestList rows={errorRows} kind="error" onInspect={onInspect} />
         </Panel>
 
@@ -1066,31 +1349,84 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
           <EndpointTable endpoints={endpoints} onPick={onFilterHost} />
         </Panel>
 
-        <Panel title={<><Wifi size={13} /> Bandwidth</>} hint="response bytes / interval">
-          <TimeChart lines={[{ key: "bytes", label: "Response bytes", color: "#a855f7", values: series.map((b) => b.bytes), fill: true }]} times={times} format={fmtBytes} gradId="bd-grad-bw" />
+        <Panel
+          title={
+            <>
+              <Wifi size={13} /> Bandwidth
+            </>
+          }
+          hint="response bytes / interval"
+        >
+          <TimeChart
+            lines={[
+              {
+                key: "bytes",
+                label: "Response bytes",
+                color: "#a855f7",
+                values: series.map((b) => b.bytes),
+                fill: true
+              }
+            ]}
+            times={times}
+            format={fmtBytes}
+            gradId="bd-grad-bw"
+          />
         </Panel>
 
         <Panel title="Content types" hint="by size & count">
           <ContentTypes data={contentTypes} />
         </Panel>
 
-        <Panel title={<><Network size={13} /> Third-party traffic</>} hint="first-party vs trackers">
+        <Panel
+          title={
+            <>
+              <Network size={13} /> Third-party traffic
+            </>
+          }
+          hint="first-party vs trackers"
+        >
           <ThirdPartySplit report={thirdParty} />
         </Panel>
 
-        <Panel title={<><FileWarning size={13} /> Compression & cache</>} hint="optimization wins">
+        <Panel
+          title={
+            <>
+              <FileWarning size={13} /> Compression & cache
+            </>
+          }
+          hint="optimization wins"
+        >
           <CompressionAuditPanel audit={audit} onInspect={onInspect} />
         </Panel>
 
-        <Panel title={<><AlertTriangle size={13} /> Errors by endpoint</>} hint="grouped · click latest">
+        <Panel
+          title={
+            <>
+              <AlertTriangle size={13} /> Errors by endpoint
+            </>
+          }
+          hint="grouped · click latest"
+        >
           <GroupedErrorsPanel groups={errGroups} onInspect={onInspect} />
         </Panel>
 
-        <Panel title={<><Database size={13} /> Heaviest responses</>} hint="largest payloads">
+        <Panel
+          title={
+            <>
+              <Database size={13} /> Heaviest responses
+            </>
+          }
+          hint="largest payloads"
+        >
           {heavy.length ? (
             <div className="bd-reqlist">
               {heavy.map((r) => (
-                <ReqRow key={r.id} r={r} onInspect={onInspect} trailing={<span className="bd-req-dur">{fmtBytes(r.resBytes)}</span>} />
+                <ReqRow
+                  key={r.id}
+                  r={r}
+                  onInspect={onInspect}
+                  trailing={<span className="bd-req-dur">{fmtBytes(r.resBytes)}</span>}
+                />
               ))}
             </div>
           ) : (
@@ -1098,14 +1434,23 @@ export function BeaconDashboard({ rows, running, lifetime, onInspect, onFilterHo
           )}
         </Panel>
 
-        <Panel title={<><Hexagon size={13} /> Health map</>} hint="every host, colored by health · click to filter" span>
+        <Panel
+          title={
+            <>
+              <Hexagon size={13} /> Health map
+            </>
+          }
+          hint="every host, colored by health · click to filter"
+          span
+        >
           <Honeycomb hosts={hosts} onPick={onFilterHost} />
         </Panel>
       </div>
 
       <p className="bd-note">
-        <Hexagon size={12} /> Observability for the traffic Beacon can see — no agent installed. Metrics cover decrypted HTTP(S)
-        transactions; blind HTTPS tunnels are counted but not timed. Everything is computed locally from in-memory capture.
+        <Hexagon size={12} /> Observability for the traffic Beacon can see — no agent installed. Metrics cover
+        decrypted HTTP(S) transactions; blind HTTPS tunnels are counted but not timed. Everything is computed
+        locally from in-memory capture.
       </p>
     </div>
   );

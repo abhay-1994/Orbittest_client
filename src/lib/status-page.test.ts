@@ -13,8 +13,17 @@ const pulsar = (over: Partial<Pulsar> = {}): Pulsar => ({
 });
 
 const run = (ok: boolean): PulsarRun => ({
-  pulsarId: "p1", ts: Date.now(), durationMs: 120, ok, requests: 1, failedRequests: ok ? 0 : 1,
-  passedAssertions: ok ? 1 : 0, failedAssertions: 0, statuses: [ok ? 200 : 500], durations: [120], source: "app"
+  pulsarId: "p1",
+  ts: Date.now(),
+  durationMs: 120,
+  ok,
+  requests: 1,
+  failedRequests: ok ? 0 : 1,
+  passedAssertions: ok ? 1 : 0,
+  failedAssertions: 0,
+  statuses: [ok ? 200 : 500],
+  durations: [120],
+  source: "app"
 });
 
 describe("buildStatusPage", () => {

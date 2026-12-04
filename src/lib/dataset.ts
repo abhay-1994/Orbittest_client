@@ -95,7 +95,11 @@ function fromJson(text: string): Dataset {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    return { rows: [], columns: [], error: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}` };
+    return {
+      rows: [],
+      columns: [],
+      error: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`
+    };
   }
   if (!Array.isArray(parsed)) {
     return { rows: [], columns: [], error: "Expected a JSON array of objects (one object per iteration)." };

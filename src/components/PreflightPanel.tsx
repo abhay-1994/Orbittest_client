@@ -40,7 +40,9 @@ export function PreflightPanel({ result }: { result: PreflightResult }) {
       )}
 
       <div className="preflight-line">
-        <span className={`method-badge preflight-method ${methodClass(resolved.method)}`}>{resolved.method}</span>
+        <span className={`method-badge preflight-method ${methodClass(resolved.method)}`}>
+          {resolved.method}
+        </span>
         <code className="preflight-url">{resolved.url}</code>
       </div>
 
@@ -71,7 +73,9 @@ export function PreflightPanel({ result }: { result: PreflightResult }) {
           {resolved.multipart.map((field, i) => (
             <div className="detail-row" key={i}>
               <span className="detail-key">{field.key}</span>
-              <span className="detail-value">{field.kind === "file" ? field.fileName || field.filePath || "(file)" : field.value}</span>
+              <span className="detail-value">
+                {field.kind === "file" ? field.fileName || field.filePath || "(file)" : field.value}
+              </span>
             </div>
           ))}
         </div>

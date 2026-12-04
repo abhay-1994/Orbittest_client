@@ -19,7 +19,11 @@ function normalizeNotes(notes) {
   if (Array.isArray(notes)) {
     return (
       notes
-        .map((entry) => (typeof entry === "string" ? entry : `${entry.version ? `${entry.version}\n` : ""}${entry.note || ""}`))
+        .map((entry) =>
+          typeof entry === "string"
+            ? entry
+            : `${entry.version ? `${entry.version}\n` : ""}${entry.note || ""}`
+        )
         .join("\n\n")
         .replace(/<[^>]+>/g, "")
         .trim() || undefined
@@ -59,7 +63,9 @@ function initAutoUpdater(app, getWindow, isDev) {
   autoUpdater.on("update-not-available", () => send({ state: "none" }));
   autoUpdater.on("download-progress", (p) => send({ state: "downloading", percent: Math.round(p.percent) }));
   autoUpdater.on("update-downloaded", (info) => send({ state: "downloaded", ...releaseMeta(info) }));
-  autoUpdater.on("error", (err) => send({ state: "error", message: err && err.message ? err.message : String(err) }));
+  autoUpdater.on("error", (err) =>
+    send({ state: "error", message: err && err.message ? err.message : String(err) })
+  );
 
   setTimeout(() => {
     autoUpdater.checkForUpdates().catch(() => {

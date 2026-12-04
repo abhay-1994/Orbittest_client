@@ -135,19 +135,43 @@ export function PerformancePage() {
   const sysUsedMB = sys ? sys.totalMemMB - sys.freeMemMB : 0;
   const sysUsedPct = sys && sys.totalMemMB ? Math.round((sysUsedMB / sys.totalMemMB) * 100) : 0;
 
-  const procRows = useMemo(() => [...(latest?.processes ?? [])].sort((a, b) => b.memoryMB - a.memoryMB), [latest]);
+  const procRows = useMemo(
+    () => [...(latest?.processes ?? [])].sort((a, b) => b.memoryMB - a.memoryMB),
+    [latest]
+  );
 
   const categories: Array<{ id: MetricId; name: string; sub: string; values?: number[]; color: string }> = [
-    { id: "cpu", name: "CPU", sub: latest ? `${latest.cpu.toFixed(0)}%  ${sys ? `${sys.cpuSpeedGhz.toFixed(2)} GHz` : ""}` : "—", values: cpuValues, color: CPU_COLOR },
-    { id: "memory", name: "Memory", sub: latest ? `${fmtMem(latest.memoryMB)} in use` : "—", values: memValues, color: MEM_COLOR },
+    {
+      id: "cpu",
+      name: "CPU",
+      sub: latest ? `${latest.cpu.toFixed(0)}%  ${sys ? `${sys.cpuSpeedGhz.toFixed(2)} GHz` : ""}` : "—",
+      values: cpuValues,
+      color: CPU_COLOR
+    },
+    {
+      id: "memory",
+      name: "Memory",
+      sub: latest ? `${fmtMem(latest.memoryMB)} in use` : "—",
+      values: memValues,
+      color: MEM_COLOR
+    },
     {
       id: "network",
       name: "Network",
-      sub: lastPing ? (lastPing.latencyMs != null ? `${fmtMs(lastPing.latencyMs)} · ${pingTarget}` : `lost · ${pingTarget}`) : `pinging ${pingTarget}…`,
+      sub: lastPing
+        ? lastPing.latencyMs != null
+          ? `${fmtMs(lastPing.latencyMs)} · ${pingTarget}`
+          : `lost · ${pingTarget}`
+        : `pinging ${pingTarget}…`,
       values: pingValues,
       color: NET_COLOR
     },
-    { id: "processes", name: "Processes", sub: latest ? `${latest.processCount} running` : "—", color: "#f59e0b" }
+    {
+      id: "processes",
+      name: "Processes",
+      sub: latest ? `${latest.processCount} running` : "—",
+      color: "#f59e0b"
+    }
   ];
 
   return (
@@ -165,7 +189,11 @@ export function PerformancePage() {
       <div className="perf-tm-body">
         <nav className="perf-rail" aria-label="Performance categories">
           {categories.map((cat) => (
-            <button key={cat.id} className={`perf-cat ${selected === cat.id ? "active" : ""}`} onClick={() => setSelected(cat.id)}>
+            <button
+              key={cat.id}
+              className={`perf-cat ${selected === cat.id ? "active" : ""}`}
+              onClick={() => setSelected(cat.id)}
+            >
               <div className="perf-cat-spark" style={{ borderColor: cat.color }}>
                 {cat.values ? (
                   <Sparkline values={cat.values} color={cat.color} />
@@ -272,7 +300,9 @@ export function PerformancePage() {
             </div>
           )}
 
-          {history.length < 2 && selected !== "processes" && <p className="perf-collecting">Collecting samples…</p>}
+          {history.length < 2 && selected !== "processes" && (
+            <p className="perf-collecting">Collecting samples…</p>
+          )}
         </section>
       </div>
     </main>
@@ -282,7 +312,12 @@ export function PerformancePage() {
 // Plain-language quality rating for a TCP-connect round-trip time. Thresholds are a little
 // looser than ICMP since a full TCP handshake adds overhead.
 function pingQuality(ms: number | null, lost: boolean): { label: string; tone: string; help: string } {
-  if (lost) return { label: "Offline", tone: "bad", help: "The server didn't respond — your connection may be down." };
+  if (lost)
+    return {
+      label: "Offline",
+      tone: "bad",
+      help: "The server didn't respond — your connection may be down."
+    };
   if (ms == null) return { label: "Checking…", tone: "", help: "Measuring the connection." };
   if (ms < 80) return { label: "Excellent", tone: "good", help: "Very responsive connection." };
   if (ms < 150) return { label: "Good", tone: "good", help: "Healthy connection." };

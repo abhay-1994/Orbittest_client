@@ -126,7 +126,11 @@ export function PulsarPage({ workspace, runtime, focus, onSave, notify }: Props)
 
   // Always confirm before deleting — run history for this monitor is cleared too.
   function confirmRemove(pulsar: Pulsar) {
-    if (confirmDialog(`Delete the Pulsar "${pulsar.name}"? Its run history will be cleared. This cannot be undone.`)) {
+    if (
+      confirmDialog(
+        `Delete the Pulsar "${pulsar.name}"? Its run history will be cleared. This cannot be undone.`
+      )
+    ) {
       remove(pulsar);
       notify("Pulsar deleted.");
     }
@@ -161,7 +165,11 @@ export function PulsarPage({ workspace, runtime, focus, onSave, notify }: Props)
           </div>
         </div>
         <div className="pls-header-actions">
-          <button className="secondary" onClick={exportStatusPage} title="Generate a self-contained status page from run history">
+          <button
+            className="secondary"
+            onClick={exportStatusPage}
+            title="Generate a self-contained status page from run history"
+          >
             <FileDown size={14} /> Status page
           </button>
           <button className="primary" onClick={startCreate}>
@@ -172,7 +180,9 @@ export function PulsarPage({ workspace, runtime, focus, onSave, notify }: Props)
 
       <div className="pls-body">
         <aside className="pls-list" style={{ width: listW }}>
-          {pulsars.length === 0 && <p className="muted pad">No monitors yet. Create one to watch a collection on a schedule.</p>}
+          {pulsars.length === 0 && (
+            <p className="muted pad">No monitors yet. Create one to watch a collection on a schedule.</p>
+          )}
           {pulsars.map((pulsar) => {
             const st = runtime.status[pulsar.id];
             const tone = st?.running ? "run" : st?.lastOk === false ? "bad" : st?.lastOk ? "good" : "idle";
@@ -305,9 +315,15 @@ function PulsarEditor({
     [collection]
   );
   const patch = (p: Partial<Pulsar>) => onChange({ ...draft, ...p });
-  const patchAlerts = (p: Partial<Pulsar["alerts"]>) => onChange({ ...draft, alerts: { ...draft.alerts, ...p } });
+  const patchAlerts = (p: Partial<Pulsar["alerts"]>) =>
+    onChange({ ...draft, alerts: { ...draft.alerts, ...p } });
   const desktopOn = draft.alerts.channels.some((c) => c.kind === "desktop");
-  const webhookUrl = (draft.alerts.channels.find((c) => c.kind === "webhook") as Extract<PulsarChannel, { kind: "webhook" }> | undefined)?.url || "";
+  const webhookUrl =
+    (
+      draft.alerts.channels.find((c) => c.kind === "webhook") as
+        | Extract<PulsarChannel, { kind: "webhook" }>
+        | undefined
+    )?.url || "";
   const setChannels = (desktop: boolean, url: string) => {
     const channels: PulsarChannel[] = [];
     if (desktop) channels.push({ kind: "desktop" });
@@ -321,18 +337,29 @@ function PulsarEditor({
 
       <label className="pls-field">
         Name
-        <input value={draft.name} onChange={(e) => patch({ name: e.target.value })} placeholder="Production health" />
+        <input
+          value={draft.name}
+          onChange={(e) => patch({ name: e.target.value })}
+          placeholder="Production health"
+        />
       </label>
 
       <label className="pls-field">
         Description (optional)
-        <input value={draft.description || ""} onChange={(e) => patch({ description: e.target.value || undefined })} placeholder="What this monitor watches" />
+        <input
+          value={draft.description || ""}
+          onChange={(e) => patch({ description: e.target.value || undefined })}
+          placeholder="What this monitor watches"
+        />
       </label>
 
       <div className="pls-grid2">
         <label className="pls-field">
           Collection
-          <select value={draft.collectionId} onChange={(e) => patch({ collectionId: e.target.value, folder: undefined })}>
+          <select
+            value={draft.collectionId}
+            onChange={(e) => patch({ collectionId: e.target.value, folder: undefined })}
+          >
             {workspace.collections.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -356,7 +383,10 @@ function PulsarEditor({
       <div className="pls-grid2">
         <label className="pls-field">
           Environment
-          <select value={draft.environmentId || ""} onChange={(e) => patch({ environmentId: e.target.value || undefined })}>
+          <select
+            value={draft.environmentId || ""}
+            onChange={(e) => patch({ environmentId: e.target.value || undefined })}
+          >
             <option value="">Active environment</option>
             {workspace.environments.map((env) => (
               <option key={env.id} value={env.id}>
@@ -395,11 +425,19 @@ function PulsarEditor({
           Run options
           <div className="pls-opt-checks">
             <label className="pls-check">
-              <input type="checkbox" checked={Boolean(draft.insecureTLS)} onChange={(e) => patch({ insecureTLS: e.target.checked || undefined })} />
+              <input
+                type="checkbox"
+                checked={Boolean(draft.insecureTLS)}
+                onChange={(e) => patch({ insecureTLS: e.target.checked || undefined })}
+              />
               Skip TLS verification
             </label>
             <label className="pls-check">
-              <input type="checkbox" checked={Boolean(draft.stopOnFailure)} onChange={(e) => patch({ stopOnFailure: e.target.checked || undefined })} />
+              <input
+                type="checkbox"
+                checked={Boolean(draft.stopOnFailure)}
+                onChange={(e) => patch({ stopOnFailure: e.target.checked || undefined })}
+              />
               Stop on first failure
             </label>
           </div>
@@ -422,7 +460,12 @@ function PulsarEditor({
           {draft.dataFile && (
             <span className="pls-datafile-name">
               {draft.dataFile.split(/[\\/]/).pop()}
-              <button type="button" className="icon-btn" title="Remove" onClick={() => patch({ dataFile: undefined })}>
+              <button
+                type="button"
+                className="icon-btn"
+                title="Remove"
+                onClick={() => patch({ dataFile: undefined })}
+              >
                 <XCircle size={13} />
               </button>
             </span>
@@ -444,7 +487,16 @@ function PulsarEditor({
               value={draft.slo?.targetPct ?? ""}
               placeholder="off"
               onChange={(e) =>
-                patch({ slo: e.target.value === "" ? undefined : { ...draft.slo, targetPct: Number(e.target.value), windowHours: draft.slo?.windowHours || 24 } })
+                patch({
+                  slo:
+                    e.target.value === ""
+                      ? undefined
+                      : {
+                          ...draft.slo,
+                          targetPct: Number(e.target.value),
+                          windowHours: draft.slo?.windowHours || 24
+                        }
+                })
               }
             />
           </label>
@@ -456,7 +508,12 @@ function PulsarEditor({
               value={draft.slo?.latencyMs ?? ""}
               placeholder="none"
               disabled={!draft.slo}
-              onChange={(e) => draft.slo && patch({ slo: { ...draft.slo, latencyMs: e.target.value === "" ? undefined : Number(e.target.value) } })}
+              onChange={(e) =>
+                draft.slo &&
+                patch({
+                  slo: { ...draft.slo, latencyMs: e.target.value === "" ? undefined : Number(e.target.value) }
+                })
+              }
             />
           </label>
           <label className="pls-field">
@@ -467,7 +524,15 @@ function PulsarEditor({
               value={draft.slo?.windowHours ?? ""}
               placeholder="24"
               disabled={!draft.slo}
-              onChange={(e) => draft.slo && patch({ slo: { ...draft.slo, windowHours: e.target.value === "" ? undefined : Number(e.target.value) } })}
+              onChange={(e) =>
+                draft.slo &&
+                patch({
+                  slo: {
+                    ...draft.slo,
+                    windowHours: e.target.value === "" ? undefined : Number(e.target.value)
+                  }
+                })
+              }
             />
           </label>
         </div>
@@ -478,15 +543,27 @@ function PulsarEditor({
           <Bell size={13} /> Alerts
         </div>
         <label className="pls-check">
-          <input type="checkbox" checked={draft.alerts.onAssertionFail} onChange={(e) => patchAlerts({ onAssertionFail: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={draft.alerts.onAssertionFail}
+            onChange={(e) => patchAlerts({ onAssertionFail: e.target.checked })}
+          />
           Alert when a request or assertion fails
         </label>
         <label className="pls-check">
-          <input type="checkbox" checked={Boolean(draft.alerts.onSchemaDrift)} onChange={(e) => patchAlerts({ onSchemaDrift: e.target.checked || undefined })} />
+          <input
+            type="checkbox"
+            checked={Boolean(draft.alerts.onSchemaDrift)}
+            onChange={(e) => patchAlerts({ onSchemaDrift: e.target.checked || undefined })}
+          />
           Alert on response schema drift (shape changed vs previous run)
         </label>
         <label className="pls-check">
-          <input type="checkbox" checked={Boolean(draft.alerts.onSecretLeak)} onChange={(e) => patchAlerts({ onSecretLeak: e.target.checked || undefined })} />
+          <input
+            type="checkbox"
+            checked={Boolean(draft.alerts.onSecretLeak)}
+            onChange={(e) => patchAlerts({ onSecretLeak: e.target.checked || undefined })}
+          />
           Alert if a response leaks a secret/credential (Secret Guard)
         </label>
         <label className="pls-field">
@@ -507,7 +584,9 @@ function PulsarEditor({
               max={100}
               value={draft.alerts.errorRatePct ?? ""}
               placeholder="off"
-              onChange={(e) => patchAlerts({ errorRatePct: e.target.value === "" ? undefined : Number(e.target.value) })}
+              onChange={(e) =>
+                patchAlerts({ errorRatePct: e.target.value === "" ? undefined : Number(e.target.value) })
+              }
             />
           </label>
           <label className="pls-field">
@@ -517,12 +596,18 @@ function PulsarEditor({
               min={0}
               value={draft.alerts.p95Ms ?? ""}
               placeholder="off"
-              onChange={(e) => patchAlerts({ p95Ms: e.target.value === "" ? undefined : Number(e.target.value) })}
+              onChange={(e) =>
+                patchAlerts({ p95Ms: e.target.value === "" ? undefined : Number(e.target.value) })
+              }
             />
           </label>
         </div>
         <label className="pls-check">
-          <input type="checkbox" checked={desktopOn} onChange={(e) => setChannels(e.target.checked, webhookUrl)} />
+          <input
+            type="checkbox"
+            checked={desktopOn}
+            onChange={(e) => setChannels(e.target.checked, webhookUrl)}
+          />
           Show a desktop notification on breach
         </label>
         <label className="pls-field">
@@ -549,7 +634,8 @@ function PulsarEditor({
         <Orbit size={13} />
         <span>
           Runs while Orbittest is open. For 24/7 monitoring even when the app is closed, schedule the CLI:{" "}
-          <code>orbittest pulsar schedule {draft.id} --workspace &lt;file&gt;</code> prints the OS command to register it.
+          <code>orbittest pulsar schedule {draft.id} --workspace &lt;file&gt;</code> prints the OS command to
+          register it.
         </span>
       </div>
 
@@ -602,7 +688,10 @@ function PulsarDashboard({
   const latestSecrets = summary.lastRun?.secrets || [];
   // Response-shape changes for each run vs the previous one (keyed by run timestamp).
   const driftByTs = useMemo(() => {
-    const m = new Map<number, Array<{ request: string; changes: { path: string; kind: string; before?: string; after?: string }[] }>>();
+    const m = new Map<
+      number,
+      Array<{ request: string; changes: { path: string; kind: string; before?: string; after?: string }[] }>
+    >();
     for (let i = 1; i < runs.length; i++) {
       const d = schemaDrift(runs[i - 1], runs[i]);
       if (d.length) m.set(runs[i].ts, d);
@@ -610,7 +699,12 @@ function PulsarDashboard({
     return m;
   }, [runs]);
   const times = runs.map((r) => r.ts);
-  const latencyValues = runs.map((r) => percentile([...r.durations].sort((a, b) => a - b), 95));
+  const latencyValues = runs.map((r) =>
+    percentile(
+      [...r.durations].sort((a, b) => a - b),
+      95
+    )
+  );
   const recent = [...runs].reverse().slice(0, 12);
   const openRun = runs.find((r) => r.ts === openTs) || null;
 
@@ -664,9 +758,21 @@ function PulsarDashboard({
       )}
 
       <div className="pls-stats">
-        <Stat label="Uptime" value={`${summary.uptimePct.toFixed(0)}%`} tone={summary.uptimePct >= 99 ? "good" : summary.uptimePct >= 90 ? "warn" : "bad"} />
-        <Stat label="Tests passing" value={`${summary.passRatePct.toFixed(0)}%`} tone={summary.passRatePct >= 99 ? "good" : summary.passRatePct >= 90 ? "warn" : "bad"} />
-        <Stat label="Error rate" value={`${summary.errorRatePct.toFixed(1)}%`} tone={summary.errorRatePct === 0 ? "good" : summary.errorRatePct < 5 ? "warn" : "bad"} />
+        <Stat
+          label="Uptime"
+          value={`${summary.uptimePct.toFixed(0)}%`}
+          tone={summary.uptimePct >= 99 ? "good" : summary.uptimePct >= 90 ? "warn" : "bad"}
+        />
+        <Stat
+          label="Tests passing"
+          value={`${summary.passRatePct.toFixed(0)}%`}
+          tone={summary.passRatePct >= 99 ? "good" : summary.passRatePct >= 90 ? "warn" : "bad"}
+        />
+        <Stat
+          label="Error rate"
+          value={`${summary.errorRatePct.toFixed(1)}%`}
+          tone={summary.errorRatePct === 0 ? "good" : summary.errorRatePct < 5 ? "warn" : "bad"}
+        />
         <Stat label="p95 latency" value={`${Math.round(summary.p95Ms)} ms`} />
         {slo ? (
           <Stat
@@ -682,7 +788,12 @@ function PulsarDashboard({
 
       {runs.length === 0 ? (
         <div className="pls-empty small">
-          <p>No runs yet. {pulsar.schedule.enabled ? "The first run will appear on the next tick." : "Enable the monitor or hit Run now."}</p>
+          <p>
+            No runs yet.{" "}
+            {pulsar.schedule.enabled
+              ? "The first run will appear on the next tick."
+              : "Enable the monitor or hit Run now."}
+          </p>
         </div>
       ) : (
         <>
@@ -708,7 +819,11 @@ function PulsarDashboard({
               </div>
               <div className="pls-runs">
                 {recent.map((r) => (
-                  <button className={`pls-run clickable ${r.ok ? "ok" : "fail"}`} key={r.ts} onClick={() => setOpenTs(r.ts)}>
+                  <button
+                    className={`pls-run clickable ${r.ok ? "ok" : "fail"}`}
+                    key={r.ts}
+                    onClick={() => setOpenTs(r.ts)}
+                  >
                     <div className="pls-run-top">
                       {r.ok ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
                       <span className="pls-run-time">{relativeTime(new Date(r.ts).toISOString())}</span>
@@ -732,7 +847,11 @@ function PulsarDashboard({
 }
 
 const fmtBytes = (n: number): string =>
-  n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  n < 1024
+    ? `${n} B`
+    : n < 1024 * 1024
+      ? `${(n / 1024).toFixed(1)} KB`
+      : `${(n / (1024 * 1024)).toFixed(2)} MB`;
 
 type RunTab = "all" | "passed" | "failed" | "errors" | "logs";
 
@@ -742,7 +861,10 @@ function RunDetail({
   onBack
 }: {
   run: PulsarRun;
-  drift?: Array<{ request: string; changes: { path: string; kind: string; before?: string; after?: string }[] }>;
+  drift?: Array<{
+    request: string;
+    changes: { path: string; kind: string; before?: string; after?: string }[];
+  }>;
   onBack: () => void;
 }) {
   const [tab, setTab] = useState<RunTab>("all");
@@ -762,7 +884,13 @@ function RunDetail({
     logs: logLines.length
   };
   const shown =
-    tab === "passed" ? results.filter(isPassed) : tab === "failed" ? results.filter(isFailed) : tab === "errors" ? results.filter(isErr) : results;
+    tab === "passed"
+      ? results.filter(isPassed)
+      : tab === "failed"
+        ? results.filter(isFailed)
+        : tab === "errors"
+          ? results.filter(isErr)
+          : results;
 
   const tabs: Array<{ id: RunTab; label: string }> = [
     { id: "all", label: "All" },
@@ -779,9 +907,11 @@ function RunDetail({
           <ChevronLeft size={15} /> Runs
         </button>
         <span className="pls-rd-summary">
-          <b className={failedTests ? "bad" : ""}>{failedTests}</b> failed tests, <b className={errorCount ? "bad" : ""}>{errorCount}</b> errors, {results.length}{" "}
-          request{results.length === 1 ? "" : "s"}
-          {run.iterations && run.iterations > 1 ? ` · ${run.iterations} iterations` : ""} · {new Date(run.ts).toLocaleString()}
+          <b className={failedTests ? "bad" : ""}>{failedTests}</b> failed tests,{" "}
+          <b className={errorCount ? "bad" : ""}>{errorCount}</b> errors, {results.length} request
+          {results.length === 1 ? "" : "s"}
+          {run.iterations && run.iterations > 1 ? ` · ${run.iterations} iterations` : ""} ·{" "}
+          {new Date(run.ts).toLocaleString()}
         </span>
       </div>
 
@@ -794,7 +924,11 @@ function RunDetail({
 
       <div className="pls-rd-tabs">
         {tabs.map((t) => (
-          <button key={t.id} className={`pls-rd-tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
+          <button
+            key={t.id}
+            className={`pls-rd-tab ${tab === t.id ? "active" : ""}`}
+            onClick={() => setTab(t.id)}
+          >
             {t.label} <span className="pls-rd-count">{counts[t.id]}</span>
           </button>
         ))}

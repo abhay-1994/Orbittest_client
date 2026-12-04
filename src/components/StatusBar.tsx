@@ -14,7 +14,18 @@ type Props = {
   onSave: () => void;
 };
 
-export function StatusBar({ timeoutMs, sending, consoleOpen, consoleCount, onToggleConsole, terminalOpen, onToggleTerminal, onCancel, onSend, onSave }: Props) {
+export function StatusBar({
+  timeoutMs,
+  sending,
+  consoleOpen,
+  consoleCount,
+  onToggleConsole,
+  terminalOpen,
+  onToggleTerminal,
+  onCancel,
+  onSend,
+  onSave
+}: Props) {
   const [online, setOnline] = useState(navigator.onLine);
 
   useEffect(() => {
@@ -34,10 +45,16 @@ export function StatusBar({ timeoutMs, sending, consoleOpen, consoleCount, onTog
         <span className="net-dot" />
         {online ? "Online" : "Offline"}
       </span>
-      <button className={`status-action console-toggle ${consoleOpen ? "active" : ""}`} onClick={onToggleConsole} title="Toggle the Console (requests, responses, script logs)">
+      <button
+        className={`status-action console-toggle ${consoleOpen ? "active" : ""}`}
+        onClick={onToggleConsole}
+        title="Toggle the Console (requests, responses, script logs)"
+      >
         <Terminal size={12} />
         Console
-        {consoleCount > 0 && <span className="console-badge">{consoleCount > 999 ? "999+" : consoleCount}</span>}
+        {consoleCount > 0 && (
+          <span className="console-badge">{consoleCount > 999 ? "999+" : consoleCount}</span>
+        )}
       </button>
       <button
         className={`status-action console-toggle ${terminalOpen ? "active" : ""}`}

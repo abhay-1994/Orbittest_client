@@ -360,7 +360,8 @@ async function unstageAll(workspace, config) {
   if (!repoDir) return { ok: false, error: "Git engine is not configured." };
   try {
     await prepare(workspace, config);
-    for (const file of await changedFiles()) if (file.staged) await gitClient.resetIndex({ fs, dir: repoDir, filepath: file.path });
+    for (const file of await changedFiles())
+      if (file.staged) await gitClient.resetIndex({ fs, dir: repoDir, filepath: file.path });
     return { ok: true };
   } catch (error) {
     return { ok: false, error: friendlyGitError(error) };
@@ -395,7 +396,10 @@ async function push(config = {}) {
   const remoteUrl = (config.remoteUrl || "").trim();
   if (!remoteUrl) return { ok: false, error: "Set a GitHub repository URL first." };
   if (!/^https?:\/\//i.test(remoteUrl)) {
-    return { ok: false, error: "Repository URL must be an HTTPS URL (e.g. https://github.com/you/repo.git)." };
+    return {
+      ok: false,
+      error: "Repository URL must be an HTTPS URL (e.g. https://github.com/you/repo.git)."
+    };
   }
   const token = getToken();
   if (!token) return { ok: false, error: "Add a GitHub personal access token first." };
@@ -419,7 +423,10 @@ async function commitAndPushPaths(workspace, config = {}, paths = []) {
   const remoteUrl = (config.remoteUrl || "").trim();
   if (!remoteUrl) return { ok: false, error: "Set a GitHub repository URL first." };
   if (!/^https?:\/\//i.test(remoteUrl)) {
-    return { ok: false, error: "Repository URL must be an HTTPS URL (e.g. https://github.com/you/repo.git)." };
+    return {
+      ok: false,
+      error: "Repository URL must be an HTTPS URL (e.g. https://github.com/you/repo.git)."
+    };
   }
   const token = getToken();
   if (!token) return { ok: false, error: "Add a GitHub personal access token first." };
@@ -435,7 +442,8 @@ async function commitAndPushPaths(workspace, config = {}, paths = []) {
     await syncFromRemote(branch, remoteUrl, token);
     await prepare(workspace, config);
     // Reset the index so only the requested paths end up in this commit.
-    for (const file of await changedFiles()) if (file.staged) await gitClient.resetIndex({ fs, dir: repoDir, filepath: file.path });
+    for (const file of await changedFiles())
+      if (file.staged) await gitClient.resetIndex({ fs, dir: repoDir, filepath: file.path });
     for (const p of paths) await stagePath(p);
     const stagedNow = (await changedFiles()).filter((f) => f.staged);
     if (!stagedNow.length) {
@@ -515,7 +523,7 @@ function friendlyGitError(error) {
   const code = error?.code || "";
   const data = error?.data || {};
   const statusCode = data.statusCode || error?.statusCode;
-  if (statusCode === 401 || code === "HttpError" && /401/.test(String(error?.message))) {
+  if (statusCode === 401 || (code === "HttpError" && /401/.test(String(error?.message)))) {
     return "GitHub rejected the token (401). Check that your personal access token is valid and not expired.";
   }
   if (statusCode === 403) {
@@ -571,7 +579,10 @@ async function cloneRepoJson({ url, token, branch, useStoredToken } = {}) {
         if (entry.isDirectory()) await walk(childRel, depth + 1);
         else if (entry.name.toLowerCase().endsWith(".json")) {
           try {
-            files.push({ name: childRel, json: JSON.parse(await fsp.readFile(path.join(tmp, childRel), "utf8")) });
+            files.push({
+              name: childRel,
+              json: JSON.parse(await fsp.readFile(path.join(tmp, childRel), "utf8"))
+            });
           } catch {
             /* skip unparseable JSON */
           }

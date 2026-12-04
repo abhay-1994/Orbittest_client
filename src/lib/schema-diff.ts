@@ -5,7 +5,8 @@ import type { SchemaDiffEntry, SchemaNode } from "../vite-env";
 // Keep these in sync with schema.cjs.
 
 export function inferResponseSchema(value: unknown): SchemaNode {
-  if (Array.isArray(value)) return { type: "array", item: value.length ? inferResponseSchema(value[0]) : { type: "unknown" } };
+  if (Array.isArray(value))
+    return { type: "array", item: value.length ? inferResponseSchema(value[0]) : { type: "unknown" } };
   if (value && typeof value === "object") {
     const fields: Record<string, SchemaNode> = {};
     for (const [key, child] of Object.entries(value)) fields[key] = inferResponseSchema(child);
@@ -14,7 +15,11 @@ export function inferResponseSchema(value: unknown): SchemaNode {
   return { type: value === null ? "null" : typeof value };
 }
 
-export function diffResponseSchemas(prev: SchemaNode | null, next: SchemaNode | null, prefix = ""): SchemaDiffEntry[] {
+export function diffResponseSchemas(
+  prev: SchemaNode | null,
+  next: SchemaNode | null,
+  prefix = ""
+): SchemaDiffEntry[] {
   const changes: SchemaDiffEntry[] = [];
   if (!prev || !next) return changes;
   if (prev.type !== next.type) {
@@ -32,6 +37,7 @@ export function diffResponseSchemas(prev: SchemaNode | null, next: SchemaNode | 
       else changes.push(...diffResponseSchemas(pf[key], nf[key], pathName));
     }
   }
-  if (prev.type === "array") changes.push(...diffResponseSchemas(prev.item || null, next.item || null, `${prefix || "$"}[]`));
+  if (prev.type === "array")
+    changes.push(...diffResponseSchemas(prev.item || null, next.item || null, `${prefix || "$"}[]`));
   return changes;
 }

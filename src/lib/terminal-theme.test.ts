@@ -42,7 +42,9 @@ describe("isLightColor", () => {
 
 describe("buildXtermTheme", () => {
   it("derives the dark theme from app CSS variables", () => {
-    const theme = buildXtermTheme(reader({ "--bg-inset": "#0b0f19", "--text": "#dce4f2", "--accent": "#3b82f6" }));
+    const theme = buildXtermTheme(
+      reader({ "--bg-inset": "#0b0f19", "--text": "#dce4f2", "--accent": "#3b82f6" })
+    );
     expect(theme.background).toBe("#0b0f19");
     expect(theme.foreground).toBe("#dce4f2");
     expect(theme.cursor).toBe("#3b82f6"); // follows the accent setting
@@ -51,7 +53,9 @@ describe("buildXtermTheme", () => {
   });
 
   it("switches to the legible ANSI ramp on light backgrounds", () => {
-    const theme = buildXtermTheme(reader({ "--bg-inset": "#eef1f6", "--text": "#11161f", "--accent": "#22c55e" }));
+    const theme = buildXtermTheme(
+      reader({ "--bg-inset": "#eef1f6", "--text": "#11161f", "--accent": "#22c55e" })
+    );
     expect(theme.background).toBe("#eef1f6");
     expect(theme.green).toBe("#15803d"); // darker green for light backgrounds
     expect(theme.brightWhite).toBe("#111827");

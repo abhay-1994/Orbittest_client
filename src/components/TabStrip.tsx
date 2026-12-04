@@ -61,7 +61,9 @@ export function TabStrip({ tabs, activeId, onSelect, onClose, onCloseOthers, onC
             }}
             title={tab.request.name}
           >
-            <span className={`method-badge ${methodClass(tab.request.method)}`}>{methodShort(tab.request.method)}</span>
+            <span className={`method-badge ${methodClass(tab.request.method)}`}>
+              {methodShort(tab.request.method)}
+            </span>
             <span className="req-tab-name">{tab.request.name || "Untitled"}</span>
             {tab.dirty && <span className="dirty-dot" title="Unsaved changes" />}
             <button
@@ -94,7 +96,11 @@ export function TabStrip({ tabs, activeId, onSelect, onClose, onCloseOthers, onC
               <button className="ctx-item" onClick={act(() => onClose(menu.requestId))}>
                 <X size={13} /> Close
               </button>
-              <button className="ctx-item" disabled={tabs.length < 2} onClick={act(() => onCloseOthers(menu.requestId))}>
+              <button
+                className="ctx-item"
+                disabled={tabs.length < 2}
+                onClick={act(() => onCloseOthers(menu.requestId))}
+              >
                 <CopyX size={13} /> Close Others
               </button>
               <div className="ctx-sep" />

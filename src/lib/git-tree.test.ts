@@ -42,7 +42,7 @@ describe("buildGitTree", () => {
   it("never serializes request history", () => {
     const tree: TreeFile[] = buildGitTree(baseWorkspace);
     for (const file of tree) {
-      expect(file.content).not.toContain("\"history\"");
+      expect(file.content).not.toContain('"history"');
       expect(file.content).not.toContain("r1");
     }
   });
@@ -65,9 +65,20 @@ describe("buildGitTree", () => {
       ...baseWorkspace,
       globals: [{ id: "g1", key: "token", value: "super-secret", enabled: true, secret: true }],
       environments: [
-        { id: "env-1", name: "Local", variables: [{ id: "e1", key: "pw", value: "env-secret", secret: true }] }
+        {
+          id: "env-1",
+          name: "Local",
+          variables: [{ id: "e1", key: "pw", value: "env-secret", secret: true }]
+        }
       ],
-      collections: [{ id: "c1", name: "Beta", variables: [{ id: "cv1", key: "key", value: "col-secret", secret: true }], requests: [] }]
+      collections: [
+        {
+          id: "c1",
+          name: "Beta",
+          variables: [{ id: "cv1", key: "key", value: "col-secret", secret: true }],
+          requests: []
+        }
+      ]
     });
     for (const file of tree) {
       expect(file.content).not.toContain("super-secret");
@@ -75,14 +86,14 @@ describe("buildGitTree", () => {
       expect(file.content).not.toContain("col-secret");
     }
     // the key is kept (value blanked), so the consumer still sees the var exists
-    expect(find(tree, "globals.json")!.content).toContain("\"token\"");
+    expect(find(tree, "globals.json")!.content).toContain('"token"');
   });
 
   it("produces stable, sorted-key JSON output", () => {
     const tree: TreeFile[] = buildGitTree(baseWorkspace);
     const orbit = find(tree, "orbittest.json")!;
     // collections index lists each collection's file by name
-    expect(orbit.content).toContain("\"collections\"");
+    expect(orbit.content).toContain('"collections"');
     expect(orbit.content.endsWith("\n")).toBe(true);
     // re-running yields byte-identical output
     expect(find(buildGitTree(baseWorkspace), "orbittest.json")!.content).toEqual(orbit.content);

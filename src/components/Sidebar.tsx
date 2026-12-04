@@ -80,7 +80,9 @@ export function Sidebar(props: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [renaming, setRenaming] = useState<Renaming | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [menu, setMenu] = useState<{ collectionId: string; requestId?: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ collectionId: string; requestId?: string; x: number; y: number } | null>(
+    null
+  );
   const [addMenu, setAddMenu] = useState(false);
   const addMenuRef = useRef<HTMLDivElement>(null);
   const [dragSource, setDragSource] = useState<DragSource | null>(null);
@@ -145,7 +147,9 @@ export function Sidebar(props: Props) {
 
   /** True when dropping here would be a no-op (the request already lives exactly there). */
   const isSourceSpot = (target: MoveTarget) =>
-    dragSource !== null && dragSource.collectionId === target.collectionId && dragSource.folder === (target.folder || "");
+    dragSource !== null &&
+    dragSource.collectionId === target.collectionId &&
+    dragSource.folder === (target.folder || "");
 
   function cancelExpand() {
     if (expandTimer.current) {
@@ -178,7 +182,9 @@ export function Sidebar(props: Props) {
   }
 
   /** Drop-zone handlers for one target spot. Attached to collection, folder, and request rows. */
-  function dropZone(target: MoveTarget): Pick<React.HTMLAttributes<HTMLDivElement>, "onDragOver" | "onDrop" | "onDragLeave"> {
+  function dropZone(
+    target: MoveTarget
+  ): Pick<React.HTMLAttributes<HTMLDivElement>, "onDragOver" | "onDrop" | "onDragLeave"> {
     return {
       onDragOver: (event) => {
         if (!dragSource) return; // only request drags, not e.g. files from the OS
@@ -203,7 +209,8 @@ export function Sidebar(props: Props) {
     };
   }
 
-  const dropClass = (target: MoveTarget) => (sameTarget(dropTarget, target) && !isSourceSpot(target) ? " drop-target" : "");
+  const dropClass = (target: MoveTarget) =>
+    sameTarget(dropTarget, target) && !isSourceSpot(target) ? " drop-target" : "";
 
   function startRename(kind: Renaming["kind"], collectionId: string, id: string, currentName: string) {
     renameOpenedAt.current = Date.now();
@@ -386,7 +393,12 @@ export function Sidebar(props: Props) {
 
       <label className="sidebar-search">
         <Search size={13} />
-        <input value={filter} onChange={(event) => props.onFilter(event.target.value)} placeholder="Search collections..." spellCheck={false} />
+        <input
+          value={filter}
+          onChange={(event) => props.onFilter(event.target.value)}
+          placeholder="Search collections..."
+          spellCheck={false}
+        />
       </label>
 
       <div className="sidebar-tree">
@@ -483,7 +495,8 @@ export function Sidebar(props: Props) {
                             </button>
                           </span>
                         </div>
-                        {folderOpen && group.requests.map((request) => requestRow(collection.id, request, true))}
+                        {folderOpen &&
+                          group.requests.map((request) => requestRow(collection.id, request, true))}
                       </div>
                     );
                   })}
@@ -511,11 +524,13 @@ export function Sidebar(props: Props) {
         </div>
         <div className="ghost-latency" role="group" aria-label="Latency simulation">
           <span className="ghost-latency-lbl">Latency</span>
-          {([
-            ["off", "Instant", "Respond instantly (0 ms)"],
-            ["real", "Realistic", "Replay each request's recorded response time"],
-            ["slow", "Slow", "Recorded time + 2s — exercise loading & timeout states"]
-          ] as [GhostLatencyMode, string, string][]).map(([mode, label, tip]) => (
+          {(
+            [
+              ["off", "Instant", "Respond instantly (0 ms)"],
+              ["real", "Realistic", "Replay each request's recorded response time"],
+              ["slow", "Slow", "Recorded time + 2s — exercise loading & timeout states"]
+            ] as [GhostLatencyMode, string, string][]
+          ).map(([mode, label, tip]) => (
             <button
               key={mode}
               className={`ghost-lat-btn ${props.ghostLatency === mode ? "on" : ""}`}
@@ -550,7 +565,8 @@ export function Sidebar(props: Props) {
           </>
         ) : (
           <div className="ghost-meta">
-            Off — serves your recorded responses as a live local mock API. Send a request first, then flip this on.
+            Off — serves your recorded responses as a live local mock API. Send a request first, then flip
+            this on.
           </div>
         )}
       </div>
@@ -580,7 +596,10 @@ export function Sidebar(props: Props) {
                   <Play size={13} /> Open
                 </button>
                 <div className="ctx-sep" />
-                <button className="ctx-item" onClick={act(() => startRename("request", col.id, req.id, req.name))}>
+                <button
+                  className="ctx-item"
+                  onClick={act(() => startRename("request", col.id, req.id, req.name))}
+                >
                   <Pencil size={13} /> Rename
                 </button>
                 <button className="ctx-item" onClick={act(() => props.onDuplicateRequest(col.id, req))}>
@@ -594,11 +613,7 @@ export function Sidebar(props: Props) {
             );
           }
           return (
-            <div
-              className="ctx-menu"
-              style={style}
-              onClick={(event) => event.stopPropagation()}
-            >
+            <div className="ctx-menu" style={style} onClick={(event) => event.stopPropagation()}>
               <button className="ctx-item" onClick={act(() => props.onRunCollection(col.id))}>
                 <Play size={13} /> Run
               </button>
@@ -606,7 +621,10 @@ export function Sidebar(props: Props) {
                 <Plus size={13} /> Add request
               </button>
               <div className="ctx-sep" />
-              <button className="ctx-item" onClick={act(() => startRename("collection", col.id, col.id, col.name))}>
+              <button
+                className="ctx-item"
+                onClick={act(() => startRename("collection", col.id, col.id, col.name))}
+              >
                 <Pencil size={13} /> Rename
               </button>
               <button className="ctx-item" onClick={act(() => props.onDuplicateCollection(col))}>

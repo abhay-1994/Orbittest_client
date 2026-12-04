@@ -12,7 +12,10 @@ function fmtTime(ts: number): string {
   return new Date(ts).toLocaleString();
 }
 
-export function buildStatusPage(monitors: Array<{ pulsar: Pulsar; runs: PulsarRun[] }>, generatedAt: number = Date.now()): string {
+export function buildStatusPage(
+  monitors: Array<{ pulsar: Pulsar; runs: PulsarRun[] }>,
+  generatedAt: number = Date.now()
+): string {
   const allOk = monitors.every(({ runs }) => (runs.length ? runs[runs.length - 1].ok : true));
   const overall = monitors.length === 0 ? "No monitors" : allOk ? "All systems operational" : "Degraded";
 
@@ -25,7 +28,10 @@ export function buildStatusPage(monitors: Array<{ pulsar: Pulsar; runs: PulsarRu
       // Recent run bars (oldest→newest), capped.
       const bars = runs
         .slice(-40)
-        .map((r) => `<i class="b ${r.ok ? "ok" : "bad"}" title="${esc(fmtTime(r.ts))} — ${r.ok ? "ok" : "failed"} (${r.durationMs}ms)"></i>`)
+        .map(
+          (r) =>
+            `<i class="b ${r.ok ? "ok" : "bad"}" title="${esc(fmtTime(r.ts))} — ${r.ok ? "ok" : "failed"} (${r.durationMs}ms)"></i>`
+        )
         .join("");
       return `
       <section class="card">

@@ -2,7 +2,8 @@
 // JSON-serializable values; extracted from main.cjs.
 
 function inferSchema(value) {
-  if (Array.isArray(value)) return { type: "array", item: value.length ? inferSchema(value[0]) : { type: "unknown" } };
+  if (Array.isArray(value))
+    return { type: "array", item: value.length ? inferSchema(value[0]) : { type: "unknown" } };
   if (value && typeof value === "object") {
     const fields = {};
     for (const [key, child] of Object.entries(value)) fields[key] = inferSchema(child);
@@ -23,7 +24,8 @@ function diffSchemas(prev, next, prefix = "") {
     for (const key of keys) {
       const pathName = prefix ? `${prefix}.${key}` : key;
       if (!prev.fields[key]) changes.push({ path: pathName, kind: "added", after: next.fields[key].type });
-      else if (!next.fields[key]) changes.push({ path: pathName, kind: "removed", before: prev.fields[key].type });
+      else if (!next.fields[key])
+        changes.push({ path: pathName, kind: "removed", before: prev.fields[key].type });
       else changes.push(...diffSchemas(prev.fields[key], next.fields[key], pathName));
     }
   }

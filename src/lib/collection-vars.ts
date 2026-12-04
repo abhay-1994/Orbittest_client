@@ -45,7 +45,8 @@ export function collectionVarReport(
   // re-looked-up in the workspace.
   const known = new Map<string, { name: string; value: string; scope: VarScope; secret?: boolean }>();
   const addRows = (rows: KeyValueRow[] | undefined, scope: VarScope) => {
-    for (const row of rows || []) if (row.key) known.set(row.key, { name: row.key, value: row.value ?? "", scope, secret: row.secret });
+    for (const row of rows || [])
+      if (row.key) known.set(row.key, { name: row.key, value: row.value ?? "", scope, secret: row.secret });
   };
   // Built-in dynamic vars are lowest precedence; a defined variable of the same name overrides.
   for (const dyn of DYNAMIC_VARS) known.set(dyn.name, dyn);
@@ -53,7 +54,10 @@ export function collectionVarReport(
   addRows(collection.variables, "collection");
   addRows(environment?.variables, "environment");
   for (const request of collection.requests) {
-    for (const name of [...extractLocalVars(request.preRequestScript), ...extractLocalVars(request.testScript)]) {
+    for (const name of [
+      ...extractLocalVars(request.preRequestScript),
+      ...extractLocalVars(request.testScript)
+    ]) {
       known.set(name, { name, value: "", scope: "local" });
     }
   }
@@ -66,7 +70,12 @@ export function collectionVarReport(
         if (!used.has(name)) {
           const info = known.get(name);
           // Never surface a secret's value in the report — it may be rendered or pushed to git.
-          used.set(name, { name, scope: info?.scope ?? null, value: info?.secret ? "" : info?.value ?? "", secret: info?.secret });
+          used.set(name, {
+            name,
+            scope: info?.scope ?? null,
+            value: info?.secret ? "" : (info?.value ?? ""),
+            secret: info?.secret
+          });
         }
       }
     }

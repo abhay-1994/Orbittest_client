@@ -30,7 +30,11 @@ Options:
 
 Exit codes: 0 = all passed, 1 = test/assertion failures, 2 = fatal error.`;
 
-async function pulsarCommand(sub: string, selector: string, values: { workspace?: string; store?: string; insecure?: boolean }) {
+async function pulsarCommand(
+  sub: string,
+  selector: string,
+  values: { workspace?: string; store?: string; insecure?: boolean }
+) {
   if (sub === "list") {
     const ws = selector || values.workspace;
     if (!ws) throw new Error("Provide a workspace file: orbittest pulsar list <workspace.json>");
@@ -47,7 +51,8 @@ async function pulsarCommand(sub: string, selector: string, values: { workspace?
   }
 
   if (!values.workspace) throw new Error("--workspace <file> is required for this command.");
-  if (!selector) throw new Error(`Provide a monitor id or name: orbittest pulsar ${sub} <id> --workspace <file>`);
+  if (!selector)
+    throw new Error(`Provide a monitor id or name: orbittest pulsar ${sub} <id> --workspace <file>`);
 
   if (sub === "run") {
     const { run, pulsar, storeDir } = await runPulsarCli({
@@ -57,14 +62,18 @@ async function pulsarCommand(sub: string, selector: string, values: { workspace?
       insecure: Boolean(values.insecure)
     });
     const verdict = run.ok ? "OK" : "FAIL";
-    console.log(`[${verdict}] ${pulsar.name}: ${run.requests} request(s), ${run.failedRequests} failed, ${run.failedAssertions} assertion failure(s), ${run.durationMs}ms`);
+    console.log(
+      `[${verdict}] ${pulsar.name}: ${run.requests} request(s), ${run.failedRequests} failed, ${run.failedAssertions} assertion failure(s), ${run.durationMs}ms`
+    );
     if (run.error) console.log(`  error: ${run.error}`);
     console.log(`  appended to ${storeDir}`);
     return run.ok ? 0 : 1;
   }
 
   if (sub === "schedule") {
-    const monitor = listPulsars(values.workspace).find((p) => p.id === selector || p.name.toLowerCase() === selector.toLowerCase());
+    const monitor = listPulsars(values.workspace).find(
+      (p) => p.id === selector || p.name.toLowerCase() === selector.toLowerCase()
+    );
     if (!monitor) throw new Error(`Monitor "${selector}" not found.`);
     const hint = scheduleHint({
       pulsarId: monitor.id,

@@ -182,7 +182,9 @@ export function sync(): Promise<void> {
   return syncPromise;
 }
 
-export async function createSession(shellId?: string): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+export async function createSession(
+  shellId?: string
+): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
   ensureWired();
   const result = await window.orbit.terminal.create(shellId ? { shellId } : {});
   if (!result.ok) return result;

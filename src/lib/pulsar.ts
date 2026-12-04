@@ -1,4 +1,14 @@
-import type { ApiRequest, Environment, HistoryItem, Pulsar, PulsarRequestResult, PulsarRun, SchemaDiffEntry, SchemaNode, Workspace } from "../vite-env";
+import type {
+  ApiRequest,
+  Environment,
+  HistoryItem,
+  Pulsar,
+  PulsarRequestResult,
+  PulsarRun,
+  SchemaDiffEntry,
+  SchemaNode,
+  Workspace
+} from "../vite-env";
 import { effectiveEnvironment } from "./variables";
 import { runPreRequestScript, runTestScript, overlayEnvironment, flattenWrites } from "./tests";
 import { percentile } from "./beacon-metrics";
@@ -31,7 +41,9 @@ export async function runPulsarOnce(
       ? workspace.environments.find((e) => e.id === pulsar.environmentId)
       : workspace.environments.find((e) => e.id === workspace.activeEnvironmentId)) || null;
 
-  const requests = (collection?.requests || []).filter((r) => (pulsar.folder ? (r.folder || "") === pulsar.folder : true));
+  const requests = (collection?.requests || []).filter((r) =>
+    pulsar.folder ? (r.folder || "") === pulsar.folder : true
+  );
   const baseEnv = effectiveEnvironment(workspace, collection?.id, selectedEnv);
   const iterRows: Array<DatasetRow | undefined> = rows && rows.length ? rows : [undefined];
 
@@ -83,8 +95,11 @@ export async function runPulsarOnce(
           // Engine usually infers schema already; fall back to inferring from the body (CLI path).
           const schema =
             result.item.schema ??
-            (result.item.body && typeof result.item.body === "object" ? inferResponseSchema(result.item.body) : null);
-          if (!schemaById.has(request.id)) schemaById.set(request.id, { id: request.id, name: request.name, schema });
+            (result.item.body && typeof result.item.body === "object"
+              ? inferResponseSchema(result.item.body)
+              : null);
+          if (!schemaById.has(request.id))
+            schemaById.set(request.id, { id: request.id, name: request.name, schema });
           for (const label of scanSecretLabels(result.item.rawBody ?? result.item.body)) secrets.add(label);
           if (!result.ok || !result.item.ok) {
             failedRequests++;
@@ -92,11 +107,18 @@ export async function runPulsarOnce(
             const why = `HTTP ${result.item.status}${result.item.statusText ? ` ${result.item.statusText}` : ""}`;
             if (failures.length < 20) failures.push({ request: request.name, name: "request", error: why });
           }
-          const post = await runTestScript(request.testScript || "", result.item, sendEnv, dataRow, iteration);
+          const post = await runTestScript(
+            request.testScript || "",
+            result.item,
+            sendEnv,
+            dataRow,
+            iteration
+          );
           passedAssertions += post.results.filter((r) => r.passed).length;
           failedAssertions += post.results.filter((r) => !r.passed).length;
           for (const r of post.results) {
-            if (!r.passed && failures.length < 20) failures.push({ request: request.name, name: r.name, error: r.error });
+            if (!r.passed && failures.length < 20)
+              failures.push({ request: request.name, name: r.name, error: r.error });
           }
           carry = { ...carry, ...post.writes.global, ...post.writes.collection, ...post.writes.environment };
           if (requestResults.length < REQ_CAP) {
@@ -120,9 +142,26 @@ export async function runPulsarOnce(
           failedRequests++;
           requestFailed = true;
           if (!firstError) firstError = result.error || "Request failed";
-          if (failures.length < 20) failures.push({ request: request.name, name: "request", error: result.error || "Request failed" });
+          if (failures.length < 20)
+            failures.push({
+              request: request.name,
+              name: "request",
+              error: result.error || "Request failed"
+            });
           if (requestResults.length < REQ_CAP)
-            requestResults.push({ name: request.name, method: request.method, url: request.url, status: 0, ok: false, durationMs: 0, sizeBytes: 0, iteration, error: result.error || "Request failed", tests: [], logs: pre.logs?.length ? pre.logs.slice(0, 50) : undefined });
+            requestResults.push({
+              name: request.name,
+              method: request.method,
+              url: request.url,
+              status: 0,
+              ok: false,
+              durationMs: 0,
+              sizeBytes: 0,
+              iteration,
+              error: result.error || "Request failed",
+              tests: [],
+              logs: pre.logs?.length ? pre.logs.slice(0, 50) : undefined
+            });
         }
       } catch (error) {
         statuses.push(0);
@@ -133,7 +172,18 @@ export async function runPulsarOnce(
         if (!firstError) firstError = msg;
         if (failures.length < 20) failures.push({ request: request.name, name: "request", error: msg });
         if (requestResults.length < REQ_CAP)
-          requestResults.push({ name: request.name, method: request.method, url: request.url, status: 0, ok: false, durationMs: 0, sizeBytes: 0, iteration, error: msg, tests: [] });
+          requestResults.push({
+            name: request.name,
+            method: request.method,
+            url: request.url,
+            status: 0,
+            ok: false,
+            durationMs: 0,
+            sizeBytes: 0,
+            iteration,
+            error: msg,
+            tests: []
+          });
       }
 
       if (pulsar.stopOnFailure && requestFailed) {
@@ -171,7 +221,10 @@ export async function runPulsarOnce(
  * Response-shape changes between two runs, per request (matched by id). Powers contract-drift
  * alerts — reuses the same diff that drives Drift Radar.
  */
-export function schemaDrift(prev: PulsarRun | undefined, run: PulsarRun): Array<{ request: string; changes: SchemaDiffEntry[] }> {
+export function schemaDrift(
+  prev: PulsarRun | undefined,
+  run: PulsarRun
+): Array<{ request: string; changes: SchemaDiffEntry[] }> {
   if (!prev?.schemas || !run.schemas) return [];
   const before = new Map(prev.schemas.map((s) => [s.id, s]));
   const out: Array<{ request: string; changes: SchemaDiffEntry[] }> = [];
@@ -238,12 +291,15 @@ export function evaluateAlert(runs: PulsarRun[], pulsar: Pulsar): { breached: bo
       need > 1
         ? `${need} consecutive failing runs`
         : latest.failedRequests > 0
-        ? `${latest.failedRequests} request${latest.failedRequests > 1 ? "s" : ""} failed`
-        : `${latest.failedAssertions} assertion${latest.failedAssertions > 1 ? "s" : ""} failed`
+          ? `${latest.failedRequests} request${latest.failedRequests > 1 ? "s" : ""} failed`
+          : `${latest.failedAssertions} assertion${latest.failedAssertions > 1 ? "s" : ""} failed`
     );
   }
   if (pulsar.alerts.p95Ms != null) {
-    const p95 = percentile([...latest.durations].sort((a, b) => a - b), 95);
+    const p95 = percentile(
+      [...latest.durations].sort((a, b) => a - b),
+      95
+    );
     if (p95 > pulsar.alerts.p95Ms) reasons.push(`p95 ${Math.round(p95)}ms exceeds ${pulsar.alerts.p95Ms}ms`);
   }
   if (pulsar.alerts.errorRatePct != null) {
@@ -251,12 +307,16 @@ export function evaluateAlert(runs: PulsarRun[], pulsar: Pulsar): { breached: bo
     const totalReq = window.reduce((s, r) => s + r.requests, 0);
     const failed = window.reduce((s, r) => s + r.failedRequests, 0);
     const rate = totalReq ? (failed / totalReq) * 100 : 0;
-    if (rate > pulsar.alerts.errorRatePct) reasons.push(`error rate ${rate.toFixed(0)}% exceeds ${pulsar.alerts.errorRatePct}%`);
+    if (rate > pulsar.alerts.errorRatePct)
+      reasons.push(`error rate ${rate.toFixed(0)}% exceeds ${pulsar.alerts.errorRatePct}%`);
   }
   if (pulsar.alerts.onSchemaDrift && runs.length >= 2) {
     const drift = schemaDrift(runs[runs.length - 2], latest);
     const n = drift.reduce((s, d) => s + d.changes.length, 0);
-    if (n) reasons.push(`schema drift: ${n} field change${n > 1 ? "s" : ""} (${drift.map((d) => d.request).join(", ")})`);
+    if (n)
+      reasons.push(
+        `schema drift: ${n} field change${n > 1 ? "s" : ""} (${drift.map((d) => d.request).join(", ")})`
+      );
   }
   if (pulsar.alerts.onSecretLeak && latest.secrets && latest.secrets.length) {
     reasons.push(`secret exposed in response: ${latest.secrets.join(", ")}`);
@@ -276,13 +336,23 @@ export type SloReport = {
 };
 
 /** Error-budget / SLO attainment over a rolling time window. */
-export function computeSlo(runs: PulsarRun[], slo: NonNullable<Pulsar["slo"]>, now: number = Date.now()): SloReport {
+export function computeSlo(
+  runs: PulsarRun[],
+  slo: NonNullable<Pulsar["slo"]>,
+  now: number = Date.now()
+): SloReport {
   const windowHours = slo.windowHours || 24;
   const cutoff = now - windowHours * 3600_000;
   const window = runs.filter((r) => r.ts >= cutoff);
   const good = window.filter((r) => {
     if (r.failedRequests > 0) return false;
-    if (slo.latencyMs != null) return percentile([...r.durations].sort((a, b) => a - b), 95) <= slo.latencyMs;
+    if (slo.latencyMs != null)
+      return (
+        percentile(
+          [...r.durations].sort((a, b) => a - b),
+          95
+        ) <= slo.latencyMs
+      );
     return true;
   }).length;
   const total = window.length;
@@ -290,6 +360,18 @@ export function computeSlo(runs: PulsarRun[], slo: NonNullable<Pulsar["slo"]>, n
   // Error budget = the slack below 100% the target allows; how much remains unspent.
   const allowedFailurePct = 100 - slo.targetPct;
   const actualFailurePct = 100 - attainmentPct;
-  const budgetRemainingPct = allowedFailurePct <= 0 ? (actualFailurePct === 0 ? 100 : 0) : Math.max(0, Math.min(100, (1 - actualFailurePct / allowedFailurePct) * 100));
-  return { targetPct: slo.targetPct, windowHours, attainmentPct, budgetRemainingPct, met: attainmentPct >= slo.targetPct, total };
+  const budgetRemainingPct =
+    allowedFailurePct <= 0
+      ? actualFailurePct === 0
+        ? 100
+        : 0
+      : Math.max(0, Math.min(100, (1 - actualFailurePct / allowedFailurePct) * 100));
+  return {
+    targetPct: slo.targetPct,
+    windowHours,
+    attainmentPct,
+    budgetRemainingPct,
+    met: attainmentPct >= slo.targetPct,
+    total
+  };
 }

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { activeQuery, collectVariables, extractLocalVars, filterVariables, isDynamicVar, scanTokens, unresolvedNames } from "./variable-scan";
+import {
+  activeQuery,
+  collectVariables,
+  extractLocalVars,
+  filterVariables,
+  isDynamicVar,
+  scanTokens,
+  unresolvedNames
+} from "./variable-scan";
 import type { VarInfo } from "./variable-scan";
 import type { Environment, Workspace } from "../vite-env";
 
@@ -7,10 +15,16 @@ const row = (key: string, value: string) => ({ id: key, key, value, enabled: tru
 
 const workspace = {
   globals: [row("apiKey", "g")],
-  collections: [{ id: "c1", name: "C", requests: [], variables: [row("baseUrl", "https://c"), row("apiKey", "c")] }]
+  collections: [
+    { id: "c1", name: "C", requests: [], variables: [row("baseUrl", "https://c"), row("apiKey", "c")] }
+  ]
 } as unknown as Workspace;
 
-const environment = { id: "e1", name: "Dev", variables: [row("baseUrl", "https://e"), row("token", "t")] } as Environment;
+const environment = {
+  id: "e1",
+  name: "Dev",
+  variables: [row("baseUrl", "https://e"), row("token", "t")]
+} as Environment;
 
 describe("collectVariables", () => {
   it("tags each variable with the highest-precedence scope that defines it", () => {
@@ -36,7 +50,10 @@ describe("dynamic variables", () => {
   });
 
   it("lets a user-defined variable override a dynamic name", () => {
-    const ws = { globals: [row("$timestamp", "fixed")], collections: workspace.collections } as unknown as Workspace;
+    const ws = {
+      globals: [row("$timestamp", "fixed")],
+      collections: workspace.collections
+    } as unknown as Workspace;
     const vars = collectVariables(ws, "c1", environment);
     expect(vars.find((v) => v.name === "$timestamp")?.scope).toBe("global");
   });
@@ -50,7 +67,10 @@ describe("dynamic variables", () => {
 describe("unresolvedNames", () => {
   it("reports only tokens that resolve to no scope, deduped", () => {
     const known = new Map(collectVariables(workspace, "c1", environment).map((v) => [v.name, v]));
-    expect(unresolvedNames(["{{baseUrl}}/{{missing}}", "{{missing}}?x={{gone}}"], known).sort()).toEqual(["gone", "missing"]);
+    expect(unresolvedNames(["{{baseUrl}}/{{missing}}", "{{missing}}?x={{gone}}"], known).sort()).toEqual([
+      "gone",
+      "missing"
+    ]);
   });
 });
 
