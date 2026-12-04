@@ -152,7 +152,7 @@ Releases are cut by maintainers:
 1. Bump `version` in `package.json` (`npm version X.Y.Z --no-git-tag-version`), rename `## Unreleased` in the changelog to `## vX.Y.Z — <date>`, and write the user-facing notes in `build/release-notes.md`.
 2. Commit as `release: vX.Y.Z`, then push an annotated tag: `git tag -a vX.Y.Z -m "Orbittest_Client vX.Y.Z" && git push origin main vX.Y.Z`.
 
-The tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). It refuses a tag that doesn't match `package.json`, builds the Windows, macOS, and Linux installers into a single draft on the [releases repository](https://github.com/abhay-1994/orbittest-client-releases/releases) (which the in-app auto-updater reads), publishes it once the Windows installer is in place, and creates the matching release on this repository.
+The tag runs [`.github/workflows/release.yml`](.github/workflows/release.yml). It refuses a tag that doesn't match `package.json`, builds the Windows, macOS, and Linux installers into a single draft on this repository's [Releases page](https://github.com/abhay-1994/Orbittest_client/releases), and publishes it once the Windows installer and its `latest.yml` are in place. The in-app auto-updater reads the same Releases page, and the workflow needs no secrets beyond the built-in `GITHUB_TOKEN`.
 
 ## License of contributions
 

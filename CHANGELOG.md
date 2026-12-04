@@ -102,6 +102,7 @@ Post-Run scripts commonly capture a login token with `ot.setEnvVar("token", …)
 - Every platform build used to create its own draft release, so uploads were split across several drafts and published releases ended up with only the Windows installer. The pipeline now creates **one** draft, every platform uploads into it, and it's published only once the Windows installer and its auto-update manifest are in place. Missing macOS or Linux builds are reported instead of silently dropped.
 - Signing secrets that aren't configured are no longer passed to electron-builder as empty strings (an empty `CSC_LINK` was read as a path and could fail the macOS build). macOS builds now also produce the `zip` that the auto-updater needs.
 - The release workflow checks that the pushed tag matches the version in `package.json` before building anything.
+- Releases are now published on this repository's Releases page instead of the separate `orbittest-client-releases` repository, and the auto-updater reads them from here. The workflow uses the built-in `GITHUB_TOKEN`, so it no longer depends on a personal access token that can expire.
 
 **Beacon — stopping capture could hang**
 - **Stop** could wait forever while a WebSocket or HTTPS tunnel was still open. Node's `closeAllConnections()` doesn't reach sockets that have been handed off to a tunnel or an upgrade, yet the server keeps waiting for them to close. Beacon now tracks every connection it accepts and closes all of them on stop. This also made the backend smoke test hang on Linux CI.

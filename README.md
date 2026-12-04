@@ -19,8 +19,8 @@
 
 <!-- Project / release -->
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e?style=flat-square)](LICENSE)
-[![Version](https://img.shields.io/github/v/release/abhay-1994/orbittest-client-releases?style=flat-square&label=release&color=22c55e)](https://github.com/abhay-1994/orbittest-client-releases/releases)
-[![Downloads](https://img.shields.io/github/downloads/abhay-1994/orbittest-client-releases/total?style=flat-square&label=downloads&color=2563eb)](https://github.com/abhay-1994/orbittest-client-releases/releases)
+[![Version](https://img.shields.io/github/v/release/abhay-1994/Orbittest_client?style=flat-square&label=release&color=22c55e)](https://github.com/abhay-1994/Orbittest_client/releases)
+[![Downloads](https://img.shields.io/github/downloads/abhay-1994/Orbittest_client/total?style=flat-square&label=downloads&color=2563eb)](https://github.com/abhay-1994/Orbittest_client/releases)
 [![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=flat-square&logo=windows&logoColor=white)](#-download)
 [![CI](https://img.shields.io/github/actions/workflow/status/abhay-1994/Orbittest_client/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/abhay-1994/Orbittest_client/actions/workflows/ci.yml)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-a855f7?style=flat-square)](CONTRIBUTING.md)
@@ -81,11 +81,11 @@
 
 ## ⬇️ Download
 
-Grab the latest installer from the [**Releases**](https://github.com/abhay-1994/orbittest-client-releases/releases) page.
+Grab the latest installer from the [**Releases**](https://github.com/abhay-1994/Orbittest_client/releases) page.
 
 | Platform | File | |
 |---|---|---|
-| 🪟 **Windows** | `orbittest_client.exe` | [Download ⬇️](https://github.com/abhay-1994/orbittest-client-releases/releases/latest) |
+| 🪟 **Windows** | `orbittest_client.exe` | [Download ⬇️](https://github.com/abhay-1994/Orbittest_client/releases/latest) |
 | 🍎 **macOS** / 🐧 **Linux** | — | [Build from source](#-build-from-source) |
 
 > The app **auto-updates** — once installed, it checks GitHub Releases and installs new versions in the background.

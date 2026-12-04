@@ -36,6 +36,7 @@ One recorded `GET /users/1` now answers `/users/2`, `/users/42`, and so on, echo
 ### 🔧 Improved
 - Right-click a request tab for **Close**, **Close Others**, and **Close All**.
 - **Settings → About** shows the license and links to the source code.
+- Downloads and updates now come from the main [Orbittest_Client repository](https://github.com/abhay-1994/Orbittest_client/releases) on GitHub.
 - ⚠️ **CLI:** the JUnit reporter's `classname` is now `Collection/Folder/Request Name` instead of `METHOD Request Name`. If a CI script parses it, update the script.
 
 ### 🐛 Fixed
