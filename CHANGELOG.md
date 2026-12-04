@@ -11,6 +11,34 @@ _Nothing yet._
 
 ---
 
+## v1.3.1 — 2026-12-04
+
+### ✨ Features Added
+
+- The README lists the new macOS (Apple Silicon) and Linux downloads next to Windows.
+- Dependencies updated: lucide-react 1.87, electron-builder 26.18, and the CI actions `checkout` and `setup-node` v7.
+- The whole codebase is formatted with Prettier, and CI now checks formatting.
+
+### 🐛 Bugs Fixed
+
+**Installed app — "Cannot find module 'undici'"**
+- `undici` is the HTTP library behind proxies, client certificates, "skip TLS verification", and Surge. It was only installed in development, through other packages, so the installer left it out. In the installed app, sending a request with any of those options failed with `Cannot find module 'undici'`, and no Surge load test could run. It's now a declared dependency, and the smoke test fails if the main process ever loads a package that isn't declared.
+
+**Windows — Electron logo in the taskbar**
+- Development runs used the same Windows app ID as the installed app. A Start-menu shortcut created for a development run could then replace the installed app's taskbar icon and name with Electron's. Development runs now use their own app ID.
+
+**Proxy — plain-HTTP requests were tunneled**
+- With a proxy set in Settings → Proxy, the app and Surge wrapped plain `http://` requests in a CONNECT tunnel, which is undici's default. A capturing proxy such as Beacon or Charles saw only an encrypted tunnel instead of the request, and proxies that allow CONNECT only to port 443 refused it. Plain-HTTP requests now go to the proxy as ordinary requests, as browsers send them. HTTPS still uses a tunnel.
+
+**Performance — network check ignored the port**
+- A target written as `host:port`, or as a URL with a port, was looked up as a host name that included the port and failed with `ENOTFOUND`. The port is now used.
+
+**CLI — report folder and error exit**
+- `-o <dir>` now creates the folder if it doesn't exist. Before, the JSON and JUnit reporters failed with `ENOENT`.
+- A fatal error after a run now exits with code 2. On Windows it could instead abort the process with a libuv assertion while the run's connections were closing.
+
+---
+
 ## v1.3.0 — 2026-12-04
 
 ### ✨ Features Added
