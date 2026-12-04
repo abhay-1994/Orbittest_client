@@ -1825,7 +1825,8 @@ ipcMain.handle("perf:ping", (_e, target) => {
   } catch {
     /* not a URL — treat as host[:port] */
   }
-  const m = raw.match(/^\[?([^\]]+)\]?(?::(\d+))?$/); // supports IPv6 in brackets
+  // host, host:port, [IPv6] or [IPv6]:port; a bare IPv6 address has no port and matches neither.
+  const m = raw.match(/^\[([^\]]+)\](?::(\d+))?$/) || raw.match(/^([^:]+)(?::(\d+))?$/);
   const host = m ? m[1] : raw;
   const port = m && m[2] ? Number(m[2]) : 443;
   if (!host) return Promise.resolve({ ok: false, error: "No host" });
