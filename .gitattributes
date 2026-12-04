@@ -1,0 +1,25 @@
+# Store every text file with LF line endings and check it out with LF on every OS, so diffs
+# don't fill up with CRLF noise from Windows contributors (Prettier also writes LF).
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# Binary assets — never touch line endings or try to diff them.
+*.png  binary
+*.jpg  binary
+*.jpeg binary
+*.gif  binary
+*.ico  binary
+*.icns binary
+*.webp binary
+*.pdf  binary
+*.zip  binary
+*.pptx binary
+*.woff binary
+*.woff2 binary
+
+# Generated lockfiles: collapse them in GitHub diffs.
+package-lock.json linguist-generated=true
