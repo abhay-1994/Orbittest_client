@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { runCli, runPulsarCli, listPulsars, scheduleHint, type RunOptions } from "./engine";
@@ -140,6 +140,7 @@ async function main() {
   const outDir = values.out || process.cwd();
 
   if (reporters.includes("human")) console.log(humanReport(report));
+  if (reporters.includes("json") || reporters.includes("junit")) mkdirSync(outDir, { recursive: true });
   if (reporters.includes("json")) {
     const file = join(outDir, "orbittest-report.json");
     writeFileSync(file, jsonReport(report));
@@ -161,5 +162,8 @@ async function main() {
 main().catch((error) => {
   console.error(`\nError: ${error && error.message ? error.message : error}`);
   if (process.env.ORBIT_DEBUG) console.error(error);
-  process.exit(2);
+  // Drain, then exit, as a finished run does: exiting at once can abort on Windows while the
+  // run's sockets are still closing.
+  process.exitCode = 2;
+  setTimeout(() => process.exit(2), 2000).unref();
 });
