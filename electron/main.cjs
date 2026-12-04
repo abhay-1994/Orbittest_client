@@ -1879,8 +1879,13 @@ ipcMain.handle("updates:install", () => {
 });
 
 app.whenReady().then(async () => {
-  // Makes Windows group the app under its own identity (and use its icon, not Electron's).
-  if (process.platform === "win32") app.setAppUserModelId("com.orbittest.client");
+  // Makes Windows group the app under its own identity and take its taskbar icon and name from the
+  // installer's Start-menu shortcut, which carries this ID (build.appId in package.json).
+  // Development runs use a separate ID: they run the stock electron.exe, and any shortcut made for
+  // them would otherwise share the installed app's ID and replace its icon with Electron's.
+  if (process.platform === "win32") {
+    app.setAppUserModelId(app.isPackaged ? "com.orbittest.client" : "com.orbittest.client.dev");
+  }
   oauth.configure({ storePath: path.join(app.getPath("userData"), "orbit-oauth.dat"), safeStorage });
   git.configure({
     storePath: path.join(app.getPath("userData"), "orbit-git.dat"),
