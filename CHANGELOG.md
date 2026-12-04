@@ -7,6 +7,12 @@ Each release lists **Features Added** and **Bugs Fixed**.
 
 ## Unreleased
 
+_Nothing yet._
+
+---
+
+## v1.3.0 — 2026-12-04
+
 ### ✨ Features Added
 
 **Orbittest_Client is now open source — and every feature is free**
