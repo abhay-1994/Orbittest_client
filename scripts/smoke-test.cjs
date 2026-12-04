@@ -567,7 +567,12 @@ async function main() {
 
   // End-to-end: a WS echo server, reached THROUGH the Beacon proxy, with frames captured.
   const wsEcho = http.createServer();
+  // Upgraded sockets leave the HTTP server's bookkeeping, and http.Server is half-open by default,
+  // so one can outlive the test and keep the process alive. Track them so cleanup can destroy them.
+  const wsEchoSockets = new Set();
   wsEcho.on("upgrade", (req, socket) => {
+    wsEchoSockets.add(socket);
+    socket.once("close", () => wsEchoSockets.delete(socket));
     const accept = wsCrypto.createHash("sha1").update(req.headers["sec-websocket-key"] + WS_GUID).digest("base64");
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     socket.on("data", (buf) => {
@@ -627,7 +632,8 @@ async function main() {
     Boolean(wsDetail) && Array.isArray(wsDetail.messages) && wsDetail.messages.some((m) => m.dir === "up" && m.text === "ping-via-proxy") && wsDetail.messages.some((m) => m.dir === "down"),
     JSON.stringify(wsDetail && wsDetail.messages).slice(0, 200)
   );
-  wsEcho.close();
+  for (const socket of wsEchoSockets) socket.destroy();
+  await new Promise((resolve) => wsEcho.close(resolve));
 
   // ---- Phase 5: session export (redaction) + reload ----
   const secretReplay = await invoke("beacon:replay", {
@@ -1264,9 +1270,21 @@ async function main() {
   fs.rmSync(tmpDir, { recursive: true, force: true });
   console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll backend smoke checks passed.");
   process.exitCode = failures ? 1 : 0;
+  exitWhenSettled();
+}
+
+// Every check has run. Give open handles a moment to close on their own, then exit anyway, so a
+// leaked socket or timer can never hang CI. Anything still open is listed, so a leak stays visible.
+function exitWhenSettled() {
+  setTimeout(() => {
+    const open = process.getActiveResourcesInfo().filter((name) => name !== "Timeout" && name !== "TTYWrap");
+    if (open.length) console.warn(`Smoke test: forcing exit with open handles: ${open.join(", ")}`);
+    process.exit();
+  }, 5000).unref();
 }
 
 main().catch((error) => {
   console.error("Smoke test crashed:", error);
   process.exitCode = 1;
+  exitWhenSettled();
 });
