@@ -162,19 +162,36 @@ async function readRuns() {
   }
 }
 
-async function appendRun(summary) {
-  if (!baseDir) return;
-  try {
-    await fs.mkdir(baseDir, { recursive: true });
-    const runs = await readRuns();
-    runs.push(summary);
-    const trimmed = runs.slice(-MAX_RUNS);
-    const tmp = `${storeFile()}.tmp`;
-    await fs.writeFile(tmp, trimmed.map((r) => JSON.stringify(r)).join("\n") + "\n");
-    await fs.rename(tmp, storeFile());
-  } catch {
-    /* best-effort — a failed history write shouldn't undo a completed run */
-  }
+// Every change to the store is a read-modify-write of the whole file, so changes run one at a time.
+// Two overlapping writes (a run finishing while a report is imported) would otherwise race on the
+// temp file, failing one rename with ENOENT, and the slower write would drop the other's runs.
+let storeQueue = Promise.resolve();
+
+function withStore(task) {
+  const result = storeQueue.then(task);
+  storeQueue = result.catch(() => {});
+  return result;
+}
+
+// Replace the store atomically: write a temp file, then rename it over the old one.
+async function writeRuns(runs) {
+  await fs.mkdir(baseDir, { recursive: true });
+  const tmp = `${storeFile()}.tmp`;
+  await fs.writeFile(tmp, runs.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  await fs.rename(tmp, storeFile());
+}
+
+function appendRun(summary) {
+  if (!baseDir) return Promise.resolve();
+  return withStore(async () => {
+    try {
+      const runs = await readRuns();
+      runs.push(summary);
+      await writeRuns(runs.slice(-MAX_RUNS));
+    } catch {
+      /* best-effort — a failed history write shouldn't undo a completed run */
+    }
+  });
 }
 
 /**
@@ -191,8 +208,11 @@ async function importRuns(runs, source) {
   if (!baseDir) return { ok: false, error: "The run history store isn't ready yet." };
   const incoming = (Array.isArray(runs) ? runs : []).filter((r) => r && typeof r.runId === "string" && r.runId && Number.isFinite(Number(r.ts)));
   if (!incoming.length) return { ok: false, error: "That report contained no readable runs." };
+  return withStore(() => mergeRuns(incoming, source));
+}
+
+async function mergeRuns(incoming, source) {
   try {
-    await fs.mkdir(baseDir, { recursive: true });
     const existing = await readRuns();
     const seen = new Set(existing.map((r) => r.runId));
     const added = [];
@@ -201,12 +221,7 @@ async function importRuns(runs, source) {
       seen.add(run.runId);
       added.push({ ...run, imported: { at: Date.now(), from: String(source || "") } });
     }
-    if (added.length) {
-      const trimmed = existing.concat(added).slice(-MAX_RUNS);
-      const tmp = `${storeFile()}.tmp`;
-      await fs.writeFile(tmp, trimmed.map((r) => JSON.stringify(r)).join("\n") + "\n");
-      await fs.rename(tmp, storeFile());
-    }
+    if (added.length) await writeRuns(existing.concat(added).slice(-MAX_RUNS));
     return { ok: true, added: added.length, skipped: incoming.length - added.length, runs: added };
   } catch (error) {
     return { ok: false, error: `Could not save the imported report: ${error.message}` };
@@ -214,18 +229,20 @@ async function importRuns(runs, source) {
 }
 
 async function history(limit) {
-  const runs = await readRuns();
+  const runs = await withStore(readRuns); // after any pending write, so a finished run is included
   const n = Number(limit) || 0;
   return n > 0 ? runs.slice(-n) : runs;
 }
 
-async function clearHistory() {
-  try {
-    await fs.unlink(storeFile());
-  } catch {
-    /* already gone */
-  }
-  return { ok: true };
+function clearHistory() {
+  return withStore(async () => {
+    try {
+      await fs.unlink(storeFile());
+    } catch {
+      /* already gone */
+    }
+    return { ok: true };
+  });
 }
 
 // ---------- fire loop ----------
