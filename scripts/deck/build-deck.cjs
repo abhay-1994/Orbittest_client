@@ -5,7 +5,7 @@ const PptxGenJS = require("pptxgenjs");
 
 const ROOT = path.resolve(__dirname, "..", "..");
 const LOGO = path.join(ROOT, "assets", "orbLogo.png");
-const SHOT = path.join(ROOT, "screen-check-3.png");
+const SHOT = path.join(ROOT, "docs", "screenshots", "hero.png");
 
 // ---- brand palette (from src/styles.css) ----
 const C = {
