@@ -54,6 +54,34 @@ function check(label, condition, detail = "") {
   }
 }
 
+// The installer bundles only package.json `dependencies`. A package the main process requires but
+// that is only installed through a devDependency works in development and in this test, then
+// crashes the installed app with "Cannot find module". List every bare require() under electron/
+// that isn't a Node built-in, electron itself, or a declared dependency.
+function undeclaredRuntimeDependencies() {
+  const { builtinModules } = require("node:module");
+  const root = path.join(__dirname, "..");
+  const declared = new Set(Object.keys(require(path.join(root, "package.json")).dependencies || {}));
+  const undeclared = new Set();
+  const scan = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) scan(file);
+      else if (/\.c?js$/.test(entry.name)) {
+        for (const [, spec] of fs
+          .readFileSync(file, "utf8")
+          .matchAll(/require\(\s*["']([^"'./][^"']*)["']\s*\)/g)) {
+          const name = spec.startsWith("@") ? spec.split("/").slice(0, 2).join("/") : spec.split("/")[0];
+          const builtin = spec.startsWith("node:") || builtinModules.includes(name);
+          if (!builtin && name !== "electron" && !declared.has(name)) undeclared.add(name);
+        }
+      }
+    }
+  };
+  scan(path.join(root, "electron"));
+  return [...undeclared].sort();
+}
+
 async function main() {
   // Local echo server for request tests.
   let echoHits = 0; // counts requests that reach the generic /echo fallback below — used to prove
@@ -160,6 +188,14 @@ async function main() {
   const base = `http://127.0.0.1:${echo.address().port}`;
 
   const invoke = (channel, ...args) => handlers.get(channel)(null, ...args);
+
+  console.log("packaging");
+  const undeclared = undeclaredRuntimeDependencies();
+  check(
+    "main process requires only declared dependencies",
+    undeclared.length === 0,
+    `undeclared: ${undeclared.join(", ")}`
+  );
 
   console.log("workspace handlers");
   const workspace = await invoke("workspace:load");

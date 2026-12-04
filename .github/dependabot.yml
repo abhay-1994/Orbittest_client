@@ -11,6 +11,12 @@ updates:
         dependency-type: development
       production-dependencies:
         dependency-type: production
+    ignore:
+      # The app passes undici dispatchers to Electron's built-in fetch, which bundles its own
+      # undici. They must share a major version, so move undici to a new major only together
+      # with an Electron upgrade whose Node ships that major.
+      - dependency-name: undici
+        update-types: ["version-update:semver-major"]
 
   # Keep the GitHub Actions used by CI / release workflows up to date.
   - package-ecosystem: github-actions
