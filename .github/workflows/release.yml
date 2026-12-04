@@ -34,7 +34,7 @@ jobs:
       contents: write # create the draft release
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Check the tag matches package.json
         run: |
@@ -68,10 +68,10 @@ jobs:
       contents: write # upload installers into the draft release
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
