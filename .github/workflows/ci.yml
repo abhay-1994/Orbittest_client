@@ -18,6 +18,8 @@ jobs:
   verify:
     name: Typecheck · Lint · Test · Build
     runs-on: ubuntu-latest
+    # A hung step fails the run instead of holding a runner for the 6-hour default.
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -46,6 +48,7 @@ jobs:
 
       - name: Smoke tests (IPC / request engine)
         run: npm test
+        timeout-minutes: 10
 
       - name: Build renderer
         run: npm run build
