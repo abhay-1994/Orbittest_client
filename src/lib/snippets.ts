@@ -14,6 +14,10 @@ export type Snippet = {
  *   ot.setEnvVar(key, value) — persist to the active environment
  *   ot.setCollectionVar(...) — persist to the whole collection
  *   ot.setGlobalVar(...)     — persist everywhere
+ *   All three persisted setters take an optional third arg `{ secret: true }` that stores
+ *   the variable flagged secret (masked in the UI, redacted from exports and Git pushes).
+ *   Use it whenever the value is a credential. Credential-looking values (JWTs, bearer
+ *   tokens, API keys…) written to a NEW variable are auto-flagged even without it.
  *   ot.uuid(), ot.timestamp()
  *   ot.data                  — current data-driven row (CSV/JSON), {} otherwise
  *   ot.iteration             — 1-based iteration number, null outside a data run
@@ -337,8 +341,8 @@ export const POST_RUN_SNIPPETS: Snippet[] = [
   {
     label: "Save token to environment",
     category: "Chaining",
-    description: "Capture an auth token and persist it for later requests.",
-    code: `ot.test("auth token returned", () => {\n  const token = ot.response.json.token;\n  ot.expect(token).toBeDefined();\n  ot.setEnvVar("token", token);\n});`
+    description: "Capture an auth token and persist it as a secret variable for later requests.",
+    code: `ot.test("auth token returned", () => {\n  const token = ot.response.json.token;\n  ot.expect(token).toBeDefined();\n  // { secret: true } stores it masked + redacted from exports and Git pushes\n  ot.setEnvVar("token", token, { secret: true });\n});`
   },
   {
     label: "Capture an id for the next request",
@@ -356,7 +360,7 @@ export const POST_RUN_SNIPPETS: Snippet[] = [
     label: "Save value to a chosen scope",
     category: "Chaining",
     description: "Persist a response value to environment, collection, or global scope.",
-    code: `const id = ot.response.json.id;\not.setEnvVar("lastUserId", id);          // active environment only\n// ot.setCollectionVar("lastUserId", id);  // whole collection\n// ot.setGlobalVar("lastUserId", id);      // everywhere`
+    code: `const id = ot.response.json.id;\not.setEnvVar("lastUserId", id);          // active environment only\n// ot.setCollectionVar("lastUserId", id);  // whole collection\n// ot.setGlobalVar("lastUserId", id);      // everywhere\n// add { secret: true } as a third arg when the value is a credential`
   }
 ];
 

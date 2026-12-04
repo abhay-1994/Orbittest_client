@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("orbit", {
     list: (sinceSeq) => ipcRenderer.invoke("beacon:list", sinceSeq),
     detail: (id) => ipcRenderer.invoke("beacon:detail", id),
     clear: () => ipcRenderer.invoke("beacon:clear"),
+    replay: (request) => ipcRenderer.invoke("beacon:replay", request),
     setDecrypt: (on) => ipcRenderer.invoke("beacon:setDecrypt", on),
     setVerifyUpstream: (on) => ipcRenderer.invoke("beacon:setVerifyUpstream", on),
     setBodyCap: (bytes) => ipcRenderer.invoke("beacon:setBodyCap", bytes),
@@ -36,10 +37,35 @@ contextBridge.exposeInMainWorld("orbit", {
     caRemove: () => ipcRenderer.invoke("beacon:caRemove"),
     caExport: () => ipcRenderer.invoke("beacon:caExport"),
     exportHar: () => ipcRenderer.invoke("beacon:exportHar"),
-    onExpired: (callback) => {
-      const listener = () => callback();
-      ipcRenderer.on("beacon:expired", listener);
-      return () => ipcRenderer.removeListener("beacon:expired", listener);
+    saveSession: (redact) => ipcRenderer.invoke("beacon:saveSession", redact),
+    openSession: () => ipcRenderer.invoke("beacon:openSession"),
+    loadSession: (session) => ipcRenderer.invoke("beacon:loadSession", session),
+    setBreakpoints: (on) => ipcRenderer.invoke("beacon:setBreakpoints", on),
+    setBreakpointRules: (rules) => ipcRenderer.invoke("beacon:setBreakpointRules", rules),
+    resolveBreakpoint: (id, decision) => ipcRenderer.invoke("beacon:resolveBreakpoint", id, decision),
+    pendingBreakpoints: () => ipcRenderer.invoke("beacon:pendingBreakpoints"),
+    setChaos: (on) => ipcRenderer.invoke("beacon:setChaos", on),
+    setChaosRules: (rules) => ipcRenderer.invoke("beacon:setChaosRules", rules),
+    onBreakpoint: (callback) => {
+      const listener = (_e, payload) => callback(payload);
+      ipcRenderer.on("beacon:breakpoint", listener);
+      return () => ipcRenderer.removeListener("beacon:breakpoint", listener);
+    }
+  },
+  surge: {
+    start: (config) => ipcRenderer.invoke("surge:start", config),
+    stop: () => ipcRenderer.invoke("surge:stop"),
+    status: () => ipcRenderer.invoke("surge:status"),
+    history: (limit) => ipcRenderer.invoke("surge:history", limit),
+    clearHistory: () => ipcRenderer.invoke("surge:clearHistory"),
+    caps: () => ipcRenderer.invoke("surge:caps"),
+    exportReport: (payload) => ipcRenderer.invoke("surge:exportReport", payload),
+    pickReport: () => ipcRenderer.invoke("surge:pickReport"),
+    importRuns: (payload) => ipcRenderer.invoke("surge:importRuns", payload),
+    onProgress: (callback) => {
+      const listener = (_e, payload) => callback(payload);
+      ipcRenderer.on("surge:progress", listener);
+      return () => ipcRenderer.removeListener("surge:progress", listener);
     }
   },
   pulsar: {
@@ -64,6 +90,7 @@ contextBridge.exposeInMainWorld("orbit", {
     importCollectionGit: (opts) => ipcRenderer.invoke("io:importCollectionGit", opts),
     openReport: (html) => ipcRenderer.invoke("io:openReport", html),
     saveReport: (format, content) => ipcRenderer.invoke("io:saveReport", { format, content }),
+    saveResponseFile: (payload) => ipcRenderer.invoke("io:saveResponseFile", payload),
     pickDataFile: () => ipcRenderer.invoke("io:pickDataFile"),
     readDataFile: (file) => ipcRenderer.invoke("io:readDataFile", file)
   },
@@ -95,16 +122,31 @@ contextBridge.exposeInMainWorld("orbit", {
     info: () => ipcRenderer.invoke("app:info"),
     openWorkspaceFolder: () => ipcRenderer.invoke("app:openWorkspaceFolder"),
     pickFile: (title) => ipcRenderer.invoke("app:pickFile", title),
-    logo: () => ipcRenderer.invoke("app:logo")
+    logo: () => ipcRenderer.invoke("app:logo"),
+    refocus: () => ipcRenderer.invoke("app:refocus")
   },
   perf: {
     metrics: () => ipcRenderer.invoke("perf:metrics"),
     ping: (target) => ipcRenderer.invoke("perf:ping", target)
   },
-  license: {
-    state: () => ipcRenderer.invoke("license:state"),
-    activate: (key) => ipcRenderer.invoke("license:activate", key),
-    deactivate: () => ipcRenderer.invoke("license:deactivate")
+  terminal: {
+    shells: () => ipcRenderer.invoke("terminal:shells"),
+    create: (options) => ipcRenderer.invoke("terminal:create", options),
+    input: (id, data) => ipcRenderer.send("terminal:input", id, data),
+    resize: (id, cols, rows) => ipcRenderer.invoke("terminal:resize", id, cols, rows),
+    kill: (id) => ipcRenderer.invoke("terminal:kill", id),
+    buffer: (id) => ipcRenderer.invoke("terminal:buffer", id),
+    list: () => ipcRenderer.invoke("terminal:list"),
+    onData: (callback) => {
+      const listener = (_e, payload) => callback(payload);
+      ipcRenderer.on("terminal:data", listener);
+      return () => ipcRenderer.removeListener("terminal:data", listener);
+    },
+    onExit: (callback) => {
+      const listener = (_e, payload) => callback(payload);
+      ipcRenderer.on("terminal:exit", listener);
+      return () => ipcRenderer.removeListener("terminal:exit", listener);
+    }
   },
   updates: {
     check: () => ipcRenderer.invoke("updates:check"),

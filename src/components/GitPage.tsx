@@ -20,8 +20,10 @@ import {
 import type { GitCallConfig, GitCommitInfo, GitConfig, GitFileChange, GitStatus, Workspace } from "../vite-env";
 import { diffStat, lineDiff, type DiffLine } from "../lib/linediff";
 import { collectionVarReport } from "../lib/collection-vars";
+import { auditUnflaggedSecrets, formatSecretAudit, type SecretAuditScope } from "../lib/variable-audit";
 import type { VarScope } from "../lib/variable-scan";
 import { relativeTime } from "../lib/model";
+import { confirmDialog } from "../lib/confirm";
 
 const SCOPE_TAG: Record<VarScope, { label: string; cls: string }> = {
   collection: { label: "Collection", cls: "c" },
@@ -192,15 +194,24 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
     );
   }
 
+  // Pushes redact variables flagged secret — an unflagged secret-looking value would reach
+  // the remote in clear text, so ask before letting one through.
+  function confirmSecretAudit(scope?: SecretAuditScope): boolean {
+    const hits = auditUnflaggedSecrets(workspace, scope);
+    return !hits.length || confirmDialog(formatSecretAudit("this push", hits));
+  }
+
   async function push() {
     if (!config.remoteUrl.trim()) return notify("Set a GitHub repository URL in Settings first.", "error");
     if (!hasToken) return notify("Add a GitHub token in Settings first.", "error");
+    if (!confirmSecretAudit()) return;
     await run("push", () => window.orbit.git.push(cfg()), () => notify(`Pushed to ${config.branch}.`, "success"));
   }
 
   async function commitAndPush() {
     if (!config.remoteUrl.trim()) return notify("Set a GitHub repository URL in Settings first.", "error");
     if (!hasToken) return notify("Add a GitHub token in Settings first.", "error");
+    if (!confirmSecretAudit()) return;
     onSaveConfig(config);
     await run(
       "commitAndPush",
@@ -217,6 +228,7 @@ export function GitPage({ workspace, onSaveConfig, notify }: Props) {
   async function pushCollection(collectionId: string, shared: boolean, name: string) {
     if (!config.remoteUrl.trim()) return notify("Set a GitHub repository URL in Settings first.", "error");
     if (!hasToken) return notify("Add a GitHub token in Settings first.", "error");
+    if (!confirmSecretAudit({ collectionId, includeShared: shared })) return;
     onSaveConfig(config);
     await run(
       "pushCollection",

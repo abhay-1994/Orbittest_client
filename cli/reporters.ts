@@ -51,6 +51,10 @@ function escapeXml(value: string): string {
 
 // JUnit XML: one <testcase> per assertion (plus a synthetic case for transport errors), so CI
 // dashboards (GitHub/GitLab/Jenkins) show per-assertion pass/fail.
+//
+// `classname` is the request's stable path — `Collection/Folder/Request Name` — NOT its URL or
+// method. CI dashboards group and track history by classname, so it must survive a request
+// moving hosts or changing method; the path form is the identity users actually organize by.
 export function junitReport(report: RunReport): string {
   const s = report.summary;
   const failures = s.failedAssertions;
@@ -58,7 +62,8 @@ export function junitReport(report: RunReport): string {
   const cases: string[] = [];
 
   for (const r of report.requests) {
-    const classname = escapeXml(`${r.method} ${r.name}${report.iterations > 1 ? ` #${r.iteration}` : ""}`);
+    const path = [r.collection, r.folder, r.name].filter(Boolean).join("/");
+    const classname = escapeXml(`${path}${report.iterations > 1 ? ` #${r.iteration}` : ""}`);
     const time = (r.durationMs / 1000).toFixed(3);
     if (r.error) {
       cases.push(

@@ -1,5 +1,5 @@
 import React from "react";
-import { CheckCircle2, FileJson, FileText, Loader2, Lock, Play, X, XCircle } from "lucide-react";
+import { CheckCircle2, FileJson, FileText, Loader2, Play, X, XCircle } from "lucide-react";
 import { methodClass, methodShort, statusClass } from "../lib/model";
 import { buildRunReport, runConsistency, runReportHtml, runReportJson } from "../lib/run-report";
 import type { SchemaNode } from "../vite-env";
@@ -42,14 +42,12 @@ export type RunnerState = {
 
 type Props = {
   state: RunnerState;
-  /** Whether the full-license run report is unlocked. */
-  canReport?: boolean;
   onClose: () => void;
   onRerun: () => void;
   onOpenRequest: (requestId: string) => void;
 };
 
-export function RunnerModal({ state, canReport = true, onClose, onRerun, onOpenRequest }: Props) {
+export function RunnerModal({ state, onClose, onRerun, onOpenRequest }: Props) {
   const done = state.entries.filter((entry) => entry.state === "done");
   const totalTests = done.reduce((acc, entry) => acc + entry.passed + entry.failed, 0);
   const failedTests = done.reduce((acc, entry) => acc + entry.failed, 0);
@@ -152,30 +150,23 @@ export function RunnerModal({ state, canReport = true, onClose, onRerun, onOpenR
             Close
           </button>
           {!state.running && done.length > 0 && (
-            canReport ? (
-              <>
-                <button className="secondary" onClick={() => void window.orbit.io.saveReport("json", runReportJson(state))} title="Save report as JSON">
-                  <FileJson size={15} />
-                  JSON
-                </button>
-                <button
-                  className="secondary"
-                  onClick={async () => {
-                    const logo = await window.orbit.app.logo().catch(() => "");
-                    void window.orbit.io.openReport(runReportHtml(state, logo));
-                  }}
-                  title="Open an HTML report in your browser"
-                >
-                  <FileText size={15} />
-                  HTML Report
-                </button>
-              </>
-            ) : (
-              <button className="secondary locked" disabled title="Run reports require a full license (Settings → License)">
-                <Lock size={14} />
-                Report — full license
+            <>
+              <button className="secondary" onClick={() => void window.orbit.io.saveReport("json", runReportJson(state))} title="Save report as JSON">
+                <FileJson size={15} />
+                JSON
               </button>
-            )
+              <button
+                className="secondary"
+                onClick={async () => {
+                  const logo = await window.orbit.app.logo().catch(() => "");
+                  void window.orbit.io.openReport(runReportHtml(state, logo));
+                }}
+                title="Open an HTML report in your browser"
+              >
+                <FileText size={15} />
+                HTML Report
+              </button>
+            </>
           )}
           <button className="primary" onClick={onRerun} disabled={state.running}>
             <Play size={15} />

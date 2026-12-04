@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, Loader2, LogIn, RefreshCw, Trash2 } from "lucide-react";
 import type { Environment, OAuth2Config, OAuth2Meta, OAuth2Result } from "../vite-env";
 import type { VarInfo } from "../lib/variable-scan";
-import { VariableField } from "./VariableField";
+import { VariableField, type QuickVariableTarget } from "./VariableField";
 
 const DEFAULTS: OAuth2Config = {
   grant: "authorization_code",
@@ -27,13 +27,15 @@ export function OAuth2Editor({
   config,
   environment,
   variables,
-  onChange
+  onChange,
+  quickVariable
 }: {
   requestId: string;
   config: OAuth2Config;
   environment: Environment | null;
   variables: VarInfo[];
   onChange: (config: OAuth2Config) => void;
+  quickVariable?: QuickVariableTarget;
 }) {
   const cfg = { ...DEFAULTS, ...config };
   const [meta, setMeta] = useState<OAuth2Meta | null>(null);
@@ -120,19 +122,37 @@ export function OAuth2Editor({
       {isCode && (
         <label className="field-label">
           Authorization URL
-          <VariableField value={cfg.authUrl || ""} onChange={(authUrl) => patch({ authUrl })} variables={variables} placeholder="https://provider.com/authorize" />
+          <VariableField
+            value={cfg.authUrl || ""}
+            onChange={(authUrl) => patch({ authUrl })}
+            variables={variables}
+            placeholder="https://provider.com/authorize"
+            quickVariable={quickVariable}
+          />
         </label>
       )}
 
       <label className="field-label">
         Access Token URL
-        <VariableField value={cfg.tokenUrl || ""} onChange={(tokenUrl) => patch({ tokenUrl })} variables={variables} placeholder="https://provider.com/oauth/token" />
+        <VariableField
+          value={cfg.tokenUrl || ""}
+          onChange={(tokenUrl) => patch({ tokenUrl })}
+          variables={variables}
+          placeholder="https://provider.com/oauth/token"
+          quickVariable={quickVariable}
+        />
       </label>
 
       <div className="auth-grid">
         <label className="field-label">
           Client ID
-          <VariableField value={cfg.clientId || ""} onChange={(clientId) => patch({ clientId })} variables={variables} placeholder="client id" />
+          <VariableField
+            value={cfg.clientId || ""}
+            onChange={(clientId) => patch({ clientId })}
+            variables={variables}
+            placeholder="client id"
+            quickVariable={quickVariable}
+          />
         </label>
         <label className="field-label">
           Client Secret
@@ -152,17 +172,35 @@ export function OAuth2Editor({
       <div className="auth-grid">
         <label className="field-label">
           Scope
-          <VariableField value={cfg.scope || ""} onChange={(scope) => patch({ scope })} variables={variables} placeholder="openid profile email" />
+          <VariableField
+            value={cfg.scope || ""}
+            onChange={(scope) => patch({ scope })}
+            variables={variables}
+            placeholder="openid profile email"
+            quickVariable={quickVariable}
+          />
         </label>
         {isCode ? (
           <label className="field-label">
             Redirect URI
-            <VariableField value={cfg.redirectUri || ""} onChange={(redirectUri) => patch({ redirectUri })} variables={variables} placeholder="http://localhost/callback" />
+            <VariableField
+              value={cfg.redirectUri || ""}
+              onChange={(redirectUri) => patch({ redirectUri })}
+              variables={variables}
+              placeholder="http://localhost/callback"
+              quickVariable={quickVariable}
+            />
           </label>
         ) : (
           <label className="field-label">
             Audience (optional)
-            <VariableField value={cfg.audience || ""} onChange={(audience) => patch({ audience })} variables={variables} placeholder="https://api.example.com" />
+            <VariableField
+              value={cfg.audience || ""}
+              onChange={(audience) => patch({ audience })}
+              variables={variables}
+              placeholder="https://api.example.com"
+              quickVariable={quickVariable}
+            />
           </label>
         )}
       </div>

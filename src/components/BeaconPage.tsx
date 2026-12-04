@@ -1,35 +1,62 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   ArrowRightToLine,
   Ban,
+  Bug,
+  Copy,
+  Dices,
   Download,
   Eraser,
+  Eye,
+  FolderOpen,
+  Ghost,
+  GitCompare,
   Globe,
   List,
   Lock,
   LockOpen,
   Play,
+  Plus,
   RadioTower,
+  RotateCw,
+  Save,
   Search,
+  Send,
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Square,
-  Timer,
   Trash2,
   X
 } from "lucide-react";
-import type { BeaconCaStatus, BeaconDetail, BeaconRow, BeaconState, LicenseState } from "../vite-env";
+import type {
+  BeaconBreakpointDecision,
+  BeaconBreakpointEvent,
+  BeaconBreakpointRule,
+  BeaconCaStatus,
+  BeaconDetail,
+  BeaconRow,
+  BeaconState,
+  ChaosAction,
+  ChaosRule
+} from "../vite-env";
 import { BeaconDashboard } from "./BeaconDashboard";
+import { detectGraphQL, isSse, parseSse } from "../lib/protocols";
+import { qrSvg } from "../lib/qr";
+import { diffSessions, type SessionDiff } from "../lib/session-diff";
+import { confirmDialog } from "../lib/confirm";
 
 type Props = {
-  license: LicenseState;
   onReplay: (detail: BeaconDetail) => void;
+  /** Save the capture as a request; templatize = auto-extract {{baseUrl}}/{{id}}/{{token}}. */
+  onSaveRequest?: (detail: BeaconDetail, templatize: boolean) => void;
+  /** Promote the capture into a live Ghost mock route. */
+  onMockWithGhost?: (detail: BeaconDetail) => void;
   onRunningChange?: (running: boolean) => void;
-  onUpgrade?: () => void;
   notify: (message: string, kind?: "success" | "error" | "info") => void;
 };
 
@@ -48,9 +75,21 @@ const parseHosts = (text: string): string[] =>
     .map((line) => line.trim().toLowerCase())
     .filter(Boolean);
 
+function defaultChaosAction(type: ChaosAction["type"]): ChaosAction {
+  if (type === "error") return { type, status: 500, body: "" };
+  if (type === "drop") return { type };
+  if (type === "corrupt") return { type, mode: "truncate", bytes: 32, percent: 10 };
+  return { type: "latency", delayMs: 1000, jitterMs: 0 };
+}
+
+/** Patch fields on a rule's action without changing its type (all fields belong to the same variant). */
+function withAction(rule: ChaosRule, patch: Record<string, unknown>): ChaosRule {
+  return { ...rule, action: { ...rule.action, ...patch } as ChaosAction };
+}
+
 function methodClass(method: string): string {
   return (
-    { GET: "get", POST: "post", PUT: "put", PATCH: "patch", DELETE: "delete" }[method.toUpperCase()] || "other"
+    { GET: "get", POST: "post", PUT: "put", PATCH: "patch", DELETE: "delete", WS: "ws" }[method.toUpperCase()] || "other"
   );
 }
 
@@ -59,13 +98,6 @@ function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function fmtRemaining(ms: number): string {
-  const total = Math.max(0, Math.ceil(ms / 1000));
-  const m = Math.floor(total / 60);
-  const s = total % 60;
-  return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
 function statusClass(row: BeaconRow): string {
@@ -87,14 +119,84 @@ function prettyBody(body: string, mime: string): string {
   return body;
 }
 
-export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, notify }: Props) {
-  const allowed = license.capabilities.beacon;
+type BodyKind = "json" | "html" | "xml" | "text";
+
+function detectKind(body: string, mime: string): BodyKind {
+  const m = (mime || "").toLowerCase();
+  if (m.includes("json") || /^\s*[[{]/.test(body)) return "json";
+  if (m.includes("html") || /^\s*(<!doctype html|<html)/i.test(body)) return "html";
+  if (m.includes("xml") || /^\s*<\?xml/i.test(body)) return "xml";
+  return "text";
+}
+
+// Tokenize pretty-printed JSON into safe React spans for syntax colouring. We deliberately build
+// React nodes (auto-escaped) rather than setting innerHTML, so a hostile response body can never
+// inject markup into the inspector.
+const JSON_TOKEN = /("(?:\\.|[^"\\])*"\s*:?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g;
+
+function highlightJson(src: string): React.ReactNode[] {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let key = 0;
+  let match: RegExpExecArray | null;
+  JSON_TOKEN.lastIndex = 0;
+  while ((match = JSON_TOKEN.exec(src))) {
+    if (match.index > last) out.push(src.slice(last, match.index));
+    const tok = match[0];
+    let cls = "j-num";
+    if (tok.startsWith('"')) cls = tok.trimEnd().endsWith(":") ? "j-key" : "j-str";
+    else if (tok === "true" || tok === "false") cls = "j-bool";
+    else if (tok === "null") cls = "j-null";
+    out.push(
+      <span key={key++} className={cls}>
+        {tok}
+      </span>
+    );
+    last = match.index + tok.length;
+  }
+  if (last < src.length) out.push(src.slice(last));
+  return out;
+}
+
+function headersToText(headers: Record<string, string>): string {
+  return Object.entries(headers || {})
+    .map(([key, value]) => `${key}: ${value}`)
+    .join("\n");
+}
+
+// Parse a "Key: Value" textarea back into a header bag. Blank lines and lines without a colon are
+// skipped; the first colon splits name from value (values may legitimately contain colons).
+function parseHeaderText(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of (text || "").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const idx = trimmed.indexOf(":");
+    if (idx <= 0) continue;
+    const name = trimmed.slice(0, idx).trim();
+    const value = trimmed.slice(idx + 1).trim();
+    if (name) out[name] = value;
+  }
+  return out;
+}
+
+function bodyMeta(body: string): string {
+  if (!body) return "empty";
+  const bytes = new TextEncoder().encode(body).length;
+  const lines = body.split("\n").length;
+  return `${fmtBytes(bytes)} · ${lines} line${lines === 1 ? "" : "s"}`;
+}
+
+export function BeaconPage({ onReplay, onSaveRequest, onMockWithGhost, onRunningChange, notify }: Props) {
   const [state, setState] = useState<BeaconState | null>(null);
   const [rows, setRows] = useState<BeaconRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [useSystemProxy, setUseSystemProxy] = useState(true);
   const [decrypt, setDecrypt] = useState(false);
   const [verifyUpstream, setVerifyUpstream] = useState(true);
+  const [lan, setLan] = useState(false);
+  const [qr, setQr] = useState("");
+  const [diff, setDiff] = useState<{ name: string; result: SessionDiff } | null>(null);
   const [bodyCap, setBodyCap] = useState(1024 * 1024);
   const [decryptHostsText, setDecryptHostsText] = useState("");
   const [ca, setCa] = useState<BeaconCaStatus | null>(null);
@@ -104,16 +206,26 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<BeaconDetail | null>(null);
   const [detailTab, setDetailTab] = useState<"response" | "request">("response");
-  const [expired, setExpired] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [composing, setComposing] = useState(false);
+  const [composer, setComposer] = useState<{ method: string; url: string; headers: string; body: string }>({
+    method: "GET",
+    url: "",
+    headers: "",
+    body: ""
+  });
+  const [resending, setResending] = useState(false);
+  const [bpEnabled, setBpEnabled] = useState(false);
+  const [bpRules, setBpRules] = useState<BeaconBreakpointRule[]>([]);
+  const [bpQueue, setBpQueue] = useState<BeaconBreakpointEvent[]>([]);
+  const bpSeeded = useRef(false);
+  const [chaosEnabled, setChaosEnabled] = useState(false);
+  const [chaosRules, setChaosRules] = useState<ChaosRule[]>([]);
+  const chaosSeeded = useRef(false);
   const [showSettings, setShowSettings] = useState(false);
   const [view, setView] = useState<"traffic" | "dashboard">("traffic");
   const lastSeq = useRef(0);
 
   const running = Boolean(state?.running);
-  const limited = license.capabilities.beaconSessionMs > 0; // free/limited tier = time-boxed sessions
-  const sessionMinutes = Math.round(license.capabilities.beaconSessionMs / 60000);
-  const remainingMs = running && state?.sessionEndsAt ? Math.max(0, state.sessionEndsAt - now) : 0;
 
   const refreshStatus = useCallback(async () => {
     setState(await window.orbit.beacon.status());
@@ -133,42 +245,104 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
     onRunningChange?.(running);
   }, [running, onRunningChange]);
 
-  // Tick the session countdown once a second while a time-boxed session is running.
-  useEffect(() => {
-    if (!running || !state?.sessionEndsAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [running, state?.sessionEndsAt]);
+  // Pull rows newer than the last seq we've seen and prepend them (newest first). Shared by the
+  // live poll and by Edit & Resend, so a resent exchange shows up immediately even when capture is
+  // stopped (replay still records into the buffer).
+  const pullNew = useCallback(async () => {
+    const result = await window.orbit.beacon.list(lastSeq.current);
+    setState(result);
+    if (result.rows.length) {
+      lastSeq.current = result.rows[result.rows.length - 1].seq;
+      setRows((prev) => {
+        const next = [...result.rows.slice().reverse(), ...prev];
+        return next.length > DISPLAY_CAP ? next.slice(0, DISPLAY_CAP) : next;
+      });
+    }
+    return result;
+  }, []);
 
-  // Main wipes the records and stops capture when a free session's clock runs out.
+  // Seed the breakpoint UI from the backend once status is known (backend stays source of truth).
   useEffect(() => {
-    const off = window.orbit.beacon.onExpired(() => {
-      setExpired(true);
-      setRows([]);
-      lastSeq.current = 0;
-      setSelectedId(null);
-      setDetail(null);
-      void refreshStatus();
-      notify(`Your free ${sessionMinutes}-minute Beacon session ended and the capture was cleared. Start again, or upgrade to Pro for unlimited capture.`, "info");
-    });
+    if (!bpSeeded.current && state?.breakpoints) {
+      bpSeeded.current = true;
+      setBpEnabled(state.breakpoints.enabled);
+      setBpRules(state.breakpoints.rules);
+    }
+  }, [state?.breakpoints]);
+
+  // Seed Chaos rules from the backend once (rule definitions persist across restarts; the enabled
+  // flag never does, so this always seeds `false` on a fresh launch — see beacon.cjs).
+  useEffect(() => {
+    if (!chaosSeeded.current && state?.chaos) {
+      chaosSeeded.current = true;
+      setChaosEnabled(state.chaos.enabled);
+      setChaosRules(state.chaos.rules);
+    }
+  }, [state?.chaos]);
+
+  // A request paused at a breakpoint — queue it for the intercept editor.
+  useEffect(() => {
+    const off = window.orbit.beacon.onBreakpoint((evt) => setBpQueue((q) => [...q, evt]));
     return off;
-  }, [refreshStatus, notify, sessionMinutes]);
+  }, []);
 
-  // Live poll while capturing: pull only the rows newer than the last seq we've seen.
+  // Generate the device-capture QR (proxy URL) when LAN mode is live.
+  const proxyUrl = running && state?.lan && state?.lanAddress && state?.port ? `http://${state.lanAddress}:${state.port}` : "";
+  useEffect(() => {
+    if (proxyUrl) void qrSvg(proxyUrl).then(setQr);
+    else setQr("");
+  }, [proxyUrl]);
+
+  async function toggleBreakpoints(on: boolean) {
+    setBpEnabled(on);
+    setState(await window.orbit.beacon.setBreakpoints(on));
+  }
+
+  async function saveRules(next: BeaconBreakpointRule[]) {
+    setBpRules(next);
+    setState(await window.orbit.beacon.setBreakpointRules(next));
+  }
+
+  function addRule() {
+    void saveRules([
+      ...bpRules,
+      { id: `r_${Date.now()}`, enabled: true, host: "", method: "", urlContains: "", stage: "request" }
+    ]);
+  }
+
+  async function toggleChaos(on: boolean) {
+    const result = await window.orbit.beacon.setChaos(on);
+    setState(result);
+    setChaosEnabled(result.chaos.enabled);
+  }
+
+  async function saveChaosRules(next: ChaosRule[]) {
+    setChaosRules(next);
+    setState(await window.orbit.beacon.setChaosRules(next));
+  }
+
+  function addChaosRule() {
+    void saveChaosRules([
+      ...chaosRules,
+      { id: `c_${Date.now()}`, enabled: true, host: "", method: "", urlContains: "", probabilityPct: 100, action: { type: "latency", delayMs: 1000, jitterMs: 0 } }
+    ]);
+  }
+
+  // Apply the renderer's verdict to the front-of-queue paused exchange.
+  async function resolveBp(decision: BeaconBreakpointDecision) {
+    const evt = bpQueue[0];
+    if (!evt) return;
+    await window.orbit.beacon.resolveBreakpoint(evt.id, decision);
+    setBpQueue((q) => q.slice(1));
+    if (running) void pullNew();
+  }
+
+  // Live poll while capturing.
   useEffect(() => {
     if (!running) return;
     let active = true;
     const tick = async () => {
-      const result = await window.orbit.beacon.list(lastSeq.current);
-      if (!active) return;
-      setState(result);
-      if (result.rows.length) {
-        lastSeq.current = result.rows[result.rows.length - 1].seq;
-        setRows((prev) => {
-          const next = [...result.rows.reverse(), ...prev];
-          return next.length > DISPLAY_CAP ? next.slice(0, DISPLAY_CAP) : next;
-        });
-      }
+      if (active) await pullNew();
     };
     const timer = window.setInterval(tick, 1000);
     void tick();
@@ -176,22 +350,18 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
       active = false;
       window.clearInterval(timer);
     };
-  }, [running]);
+  }, [running, pullNew]);
 
   async function start() {
-    if (!allowed) {
-      notify("Beacon traffic capture requires a full license. Activate one in Settings → License.", "error");
-      return;
-    }
     setBusy(true);
-    setExpired(false);
     try {
       const result = await window.orbit.beacon.start({
         useSystemProxy,
         decrypt,
         verifyUpstream,
         bodyCap,
-        decryptHosts: parseHosts(decryptHostsText)
+        decryptHosts: parseHosts(decryptHostsText),
+        lan
       });
       setState(result);
       if (!result.running) {
@@ -246,6 +416,54 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
     else if (!result.canceled) notify(result.error || "Could not export the capture.", "error");
   }
 
+  // Save the current capture to a file. Secrets are redacted by default; hold to keep them is offered
+  // via a confirm so including credentials is always a deliberate choice.
+  async function saveSession() {
+    const includeSecrets = confirmDialog(
+      "Save this session?\n\nOK = redact secrets (safe to share).\nCancel = include secrets in plain text (private archive only)."
+    );
+    const redact = includeSecrets; // OK → redact; Cancel → raw
+    const result = await window.orbit.beacon.saveSession(redact);
+    if (result.ok) notify(`Saved ${result.count} exchange${result.count === 1 ? "" : "s"}${result.redacted ? " (secrets redacted)" : " (with secrets)"} to ${result.path}`, "success");
+    else if (!result.canceled) notify(result.error || "Could not save the session.", "error");
+  }
+
+  // Open a saved session for viewing (only when not capturing — never clobbers live traffic).
+  async function openSession() {
+    if (running) {
+      notify("Stop capture before opening a saved session.", "error");
+      return;
+    }
+    const result = await window.orbit.beacon.openSession();
+    if (!result.ok) {
+      if (!result.canceled) notify(result.error || "Could not open the session.", "error");
+      return;
+    }
+    const loaded = await window.orbit.beacon.loadSession(result.session!);
+    if (!loaded.ok) {
+      notify(loaded.error || "Could not load the session.", "error");
+      return;
+    }
+    setRows([]);
+    lastSeq.current = 0;
+    setSelectedId(null);
+    setDetail(null);
+    await pullNew();
+    notify(`Opened a saved session — ${loaded.count} exchange${loaded.count === 1 ? "" : "s"}.`, "success");
+  }
+
+  // Compare a saved session against what's currently shown (deploy-diff / regression).
+  async function compareSession() {
+    const result = await window.orbit.beacon.openSession();
+    if (!result.ok) {
+      if (!result.canceled) notify(result.error || "Could not open the session.", "error");
+      return;
+    }
+    const baseline = (result.session!.entries || []).filter((e) => !e.tunnel).map((e) => ({ method: e.method, path: e.path, url: e.url, status: e.status, durationMs: e.durationMs }));
+    const current = rows.filter((r) => !r.tunnel).map((r) => ({ method: r.method, path: r.path, url: r.url, status: r.status, durationMs: r.durationMs }));
+    setDiff({ name: new Date(result.session!.savedAt).toLocaleString(), result: diffSessions(baseline, current) });
+  }
+
   // Change decryption — applies live while running, otherwise stored for the next start.
   async function changeDecrypt(next: boolean) {
     setDecrypt(next);
@@ -273,7 +491,7 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
   }
 
   async function removeCert() {
-    if (!window.confirm("Remove and untrust the Beacon certificate? HTTPS decryption will stop working until you install it again.")) return;
+    if (!confirmDialog("Remove and untrust the Beacon certificate? HTTPS decryption will stop working until you install it again.")) return;
     setCaBusy(true);
     try {
       const result = await window.orbit.beacon.caRemove();
@@ -315,9 +533,46 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
   async function openDetail(id: string) {
     setSelectedId(id);
     setDetail(null);
+    setComposing(false);
     const result = await window.orbit.beacon.detail(id);
     setDetail(result);
     setDetailTab("response");
+  }
+
+  function closeDetail() {
+    setSelectedId(null);
+    setDetail(null);
+    setComposing(false);
+  }
+
+  // Open the Edit & Resend composer, prefilled from the selected exchange.
+  function openComposer(d: BeaconDetail) {
+    setComposer({ method: d.method, url: d.url, headers: headersToText(d.reqHeaders), body: d.reqBody });
+    setComposing(true);
+  }
+
+  // Send the composed request through Beacon and jump to the new exchange it captures.
+  async function resend() {
+    setResending(true);
+    try {
+      const result = await window.orbit.beacon.replay({
+        method: composer.method.trim() || "GET",
+        url: composer.url.trim(),
+        headers: parseHeaderText(composer.headers),
+        body: composer.body
+      });
+      await pullNew();
+      if (result.id) {
+        setComposing(false);
+        if (result.ok) notify(`Resent — ${result.status} response captured.`, "success");
+        else notify(result.error || "The resent request failed (captured below).", "error");
+        void openDetail(result.id);
+      } else {
+        notify(result.error || "Could not resend the request.", "error");
+      }
+    } finally {
+      setResending(false);
+    }
   }
 
   const filtered = rows.filter((row) => {
@@ -345,27 +600,14 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
               system proxy on
             </span>
           )}
-          {running && limited && state?.sessionEndsAt ? (
-            <span
-              className={`beacon-tag countdown ${remainingMs < 5 * 60 * 1000 ? "warn" : ""}`}
-              title={`Free session — ${sessionMinutes} min limit. Upgrade to Pro for unlimited capture.`}
-            >
-              <Timer size={12} /> {fmtRemaining(remainingMs)} left
-            </span>
-          ) : null}
-          {running && limited && (
-            <button className="beacon-upgrade-link" onClick={() => onUpgrade?.()} title="Upgrade to Pro for unlimited capture">
-              <Sparkles size={11} /> Upgrade
-            </button>
-          )}
-          {running && !limited && (
-            <span className="beacon-tag" title="Pro — unlimited capture">
-              unlimited
-            </span>
-          )}
           {state?.decrypt && (
             <span className="beacon-tag ok" title="HTTPS traffic is being decrypted">
               <LockOpen size={11} /> decrypting
+            </span>
+          )}
+          {running && state?.lan && (
+            <span className="beacon-tag warn-tag" title={`Reachable from other devices at ${state.lanAddress || "this machine"}:${state.port}`}>
+              <Smartphone size={11} /> device capture
             </span>
           )}
         </div>
@@ -389,6 +631,25 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
         </div>
         <div className="beacon-actions">
           <button
+            className={`icon-btn frame ${bpEnabled ? "active bp-on" : ""}`}
+            title={bpEnabled ? "Breakpoints on — intercept & edit matching traffic" : "Enable breakpoints (intercept & edit)"}
+            onClick={() => void toggleBreakpoints(!bpEnabled)}
+          >
+            <Bug size={15} />
+            {state?.breakpoints?.pending ? <span className="beacon-bp-badge">{state.breakpoints.pending}</span> : null}
+          </button>
+          <button
+            className={`icon-btn frame ${chaosEnabled ? "active chaos-on" : ""}`}
+            title={
+              chaosEnabled
+                ? "Chaos Mode on — matching traffic may be delayed, errored, dropped, or corrupted"
+                : "Enable Chaos Mode (fault injection)"
+            }
+            onClick={() => void toggleChaos(!chaosEnabled)}
+          >
+            <Dices size={15} />
+          </button>
+          <button
             className={`icon-btn frame ${showSettings ? "active" : ""}`}
             title="Beacon settings"
             onClick={() => setShowSettings((v) => !v)}
@@ -400,12 +661,21 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
               <Square size={14} /> Stop
             </button>
           ) : (
-            <button className="set-btn primary" disabled={busy || !allowed} onClick={() => void start()}>
+            <button className="set-btn primary" disabled={busy} onClick={() => void start()}>
               <Play size={14} /> Start capturing
             </button>
           )}
           <button className="icon-btn frame" title="Export captured traffic (HAR)" disabled={!rows.length} onClick={() => void exportHar()}>
             <Download size={14} />
+          </button>
+          <button className="icon-btn frame" title="Save session (secrets redacted by default)" disabled={!rows.length} onClick={() => void saveSession()}>
+            <Save size={14} />
+          </button>
+          <button className="icon-btn frame" title="Open a saved session (stop capture first)" disabled={running} onClick={() => void openSession()}>
+            <FolderOpen size={14} />
+          </button>
+          <button className="icon-btn frame" title="Compare a saved session with what's shown (deploy-diff)" disabled={!rows.length} onClick={() => void compareSession()}>
+            <GitCompare size={14} />
           </button>
           <button className="icon-btn frame" title="Clear captured traffic" disabled={!rows.length} onClick={() => void clear()}>
             <Eraser size={14} />
@@ -413,33 +683,10 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
         </div>
       </header>
 
-      {!allowed && (
-        <div className="beacon-banner warn">
-          <Ban size={14} /> Beacon requires a full license. Activate one in <strong>Settings → License</strong> to capture traffic.
-        </div>
-      )}
-
-      {expired && !running && (
-        <div className="beacon-banner warn">
-          <Timer size={14} /> Your free {sessionMinutes}-minute session ended and the capture was cleared. Start another session, or
-          {onUpgrade && (
-            <button className="beacon-banner-btn" onClick={() => onUpgrade()}>
-              <Sparkles size={12} /> Upgrade to Pro
-            </button>
-          )}
-          for unlimited capture.
-        </div>
-      )}
-
-      {allowed && limited && !running && !expired && (
-        <div className="beacon-banner">
-          <Timer size={14} /> Free tier: capture runs for {sessionMinutes} minutes per session, then clears.
-          {onUpgrade && (
-            <button className="beacon-banner-btn" onClick={() => onUpgrade()}>
-              <Sparkles size={12} /> Upgrade to Pro
-            </button>
-          )}
-          for unlimited capture.
+      {chaosEnabled && (
+        <div className="beacon-banner chaos-banner">
+          <Dices size={14} /> <strong>Chaos Mode is ON</strong> — traffic matching {chaosRules.filter((r) => r.enabled).length || 0} enabled rule
+          {chaosRules.filter((r) => r.enabled).length === 1 ? "" : "s"} may be delayed, errored, dropped, or corrupted.
         </div>
       )}
 
@@ -487,6 +734,8 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
                 onClick={() => void openDetail(row.id)}
               >
                 <span className={`beacon-m ${methodClass(row.method)}`}>{row.method}</span>
+                {row.replayed && <span className="beacon-replay-dot" title="Edit & Resend" />}
+                {row.chaos && <span className="beacon-chaos-dot" title={`Chaos: ${row.chaos.action}`} />}
                 <span className="beacon-scheme" title={row.decrypted ? "https (decrypted)" : row.scheme}>
                   {row.scheme === "https" ? row.decrypted ? <LockOpen size={12} /> : <Lock size={12} /> : <Globe size={12} />}
                 </span>
@@ -515,6 +764,26 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
                 {detail ? (
                   <>
                     <span className={`beacon-m ${methodClass(detail.method)}`}>{detail.method}</span>
+                    {detail.replayed && (
+                      <span className="beacon-tag replay" title="Produced by Edit & Resend">
+                        <RotateCw size={10} /> resent
+                      </span>
+                    )}
+                    {detail.chaos && (
+                      <span className="beacon-tag chaos" title={`Mutated by Chaos Mode (rule ${detail.chaos.ruleId})`}>
+                        <Dices size={10} /> chaos: {detail.chaos.action}
+                      </span>
+                    )}
+                    {(() => {
+                      if (detail.tunnel || detail.ws) return null;
+                      const g = detectGraphQL(detail.method, detail.url, detail.reqHeaders, detail.reqBody);
+                      return g.isGraphQL ? (
+                        <span className="beacon-tag gql" title="GraphQL operation">
+                          {g.operationType || "graphql"}
+                          {g.operationName ? ` ${g.operationName}` : ""}
+                        </span>
+                      ) : null;
+                    })()}
                     <code title={detail.url}>{detail.url}</code>
                   </>
                 ) : (
@@ -522,26 +791,99 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
                 )}
               </div>
               <div className="beacon-detail-tools">
-                {detail && !detail.tunnel && (
-                  <button className="set-btn" title="Open this request in the editor" onClick={() => onReplay(detail)}>
-                    <ArrowRightToLine size={13} /> Send to editor
-                  </button>
+                {detail && !detail.tunnel && !composing && (
+                  <>
+                    <button className="set-btn" title="Edit this request and send it again through Beacon" onClick={() => openComposer(detail)}>
+                      <RotateCw size={13} /> Edit & Resend
+                    </button>
+                    {onSaveRequest && (
+                      <button
+                        className="set-btn"
+                        title="Save as a reusable request — auto-extracts base URL, ids and tokens into {{variables}}"
+                        onClick={() => onSaveRequest(detail, true)}
+                      >
+                        <Sparkles size={13} /> Save as request
+                      </button>
+                    )}
+                    {onMockWithGhost && (
+                      <button className="set-btn" title="Serve this response from the Ghost mock server" onClick={() => onMockWithGhost(detail)}>
+                        <Ghost size={13} /> Mock with Ghost
+                      </button>
+                    )}
+                    <button className="set-btn" title="Open this request in the editor (no templatizing)" onClick={() => onReplay(detail)}>
+                      <ArrowRightToLine size={13} /> Send to editor
+                    </button>
+                  </>
                 )}
-                <button
-                  className="icon-btn"
-                  onClick={() => {
-                    setSelectedId(null);
-                    setDetail(null);
-                  }}
-                >
+                <button className="icon-btn" onClick={closeDetail}>
                   <X size={15} />
                 </button>
               </div>
             </div>
 
-            {detail && (
+            {detail && composing && (
               <div className="beacon-detail-body">
-                {detail.tunnel ? (
+                <div className="beacon-compose">
+                  <div className="beacon-compose-line">
+                    <select
+                      className="beacon-select method"
+                      value={composer.method}
+                      onChange={(e) => setComposer((c) => ({ ...c, method: e.target.value }))}
+                    >
+                      {["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      className="beacon-compose-url"
+                      spellCheck={false}
+                      value={composer.url}
+                      placeholder="https://api.example.com/path"
+                      onChange={(e) => setComposer((c) => ({ ...c, url: e.target.value }))}
+                    />
+                  </div>
+                  <label className="beacon-compose-field">
+                    <span>Headers</span>
+                    <textarea
+                      className="beacon-compose-area"
+                      spellCheck={false}
+                      rows={5}
+                      value={composer.headers}
+                      placeholder={"Content-Type: application/json\nAuthorization: Bearer …"}
+                      onChange={(e) => setComposer((c) => ({ ...c, headers: e.target.value }))}
+                    />
+                  </label>
+                  <label className="beacon-compose-field">
+                    <span>Body</span>
+                    <textarea
+                      className="beacon-compose-area body"
+                      spellCheck={false}
+                      rows={8}
+                      value={composer.body}
+                      placeholder="Request body (ignored for GET/HEAD)"
+                      onChange={(e) => setComposer((c) => ({ ...c, body: e.target.value }))}
+                    />
+                  </label>
+                  <div className="beacon-compose-actions">
+                    <button className="set-btn primary" disabled={resending || !composer.url.trim()} onClick={() => void resend()}>
+                      <Send size={13} /> {resending ? "Sending…" : "Send"}
+                    </button>
+                    <button className="set-btn" disabled={resending} onClick={() => setComposing(false)}>
+                      Cancel
+                    </button>
+                    <span className="beacon-compose-hint">Sent through Beacon · CR/LF in headers is rejected</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {detail && !composing && (
+              <div className="beacon-detail-body">
+                {detail.ws ? (
+                  <WsMessages detail={detail} />
+                ) : detail.tunnel ? (
                   <div className="beacon-tunnel-note">
                     <Lock size={28} />
                     <strong>Encrypted HTTPS tunnel</strong>
@@ -573,6 +915,7 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
                           body={detail.reqBody}
                           mime={detail.mime}
                           truncated={detail.reqTruncated}
+                          notify={notify}
                         />
                       </>
                     ) : (
@@ -588,6 +931,7 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
                           body={detail.resBody}
                           mime={detail.mime}
                           truncated={detail.resTruncated}
+                          notify={notify}
                         />
                       </>
                     )}
@@ -600,6 +944,10 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
       </div>
       </>
       )}
+
+      {bpQueue[0] && <BreakpointModal key={bpQueue[0].id} event={bpQueue[0]} count={bpQueue.length} onResolve={resolveBp} />}
+
+      {diff && <SessionDiffModal name={diff.name} result={diff.result} onClose={() => setDiff(null)} />}
 
       {showSettings && (
         <>
@@ -643,6 +991,288 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
                     ))}
                   </select>
                 </label>
+              </section>
+
+              <section className="beacon-set-group">
+                <div className="beacon-set-title">Device capture (mobile)</div>
+                <label className="beacon-set-row">
+                  <input type="checkbox" checked={lan} disabled={running} onChange={(e) => setLan(e.target.checked)} />
+                  <span className="beacon-set-label">
+                    Allow capture from other devices (LAN)
+                    <small>
+                      Binds the proxy to your network so a phone can route through it. Off by default; reverts to
+                      localhost-only on stop. {running ? "Applies on the next start." : ""}
+                    </small>
+                  </span>
+                </label>
+                {lan && !running && (
+                  <div className="beacon-banner warn">
+                    <AlertTriangle size={14} /> While on, anyone on your network can use this machine as a proxy. Only enable on trusted networks.
+                  </div>
+                )}
+                {proxyUrl && (
+                  <div className="beacon-device">
+                    {qr ? <div className="beacon-qr" aria-label="Proxy QR code" dangerouslySetInnerHTML={{ __html: qr }} /> : null}
+                    <div className="beacon-device-steps">
+                      <p>On your phone (same Wi-Fi):</p>
+                      <ol>
+                        <li>
+                          Set the Wi-Fi HTTP proxy to <code>{state?.lanAddress}</code> port <code>{state?.port}</code>.
+                        </li>
+                        <li>
+                          To see HTTPS, open <code>{proxyUrl}/cert</code> in the phone's browser and trust the downloaded
+                          certificate (also enable <strong>Decrypt HTTPS</strong> below).
+                        </li>
+                      </ol>
+                      <button className="set-btn" onClick={() => void navigator.clipboard.writeText(proxyUrl)}>
+                        <Copy size={13} /> Copy proxy URL
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <section className="beacon-set-group">
+                <div className="beacon-set-title">Breakpoints (intercept &amp; edit)</div>
+                <label className="beacon-set-row">
+                  <input type="checkbox" checked={bpEnabled} onChange={(e) => void toggleBreakpoints(e.target.checked)} />
+                  <span className="beacon-set-label">
+                    Enable breakpoints
+                    <small>Pause matching traffic so you can edit it before it continues. Other requests flow normally.</small>
+                  </span>
+                </label>
+                <div className="beacon-bp-rules">
+                  {bpRules.length === 0 && <p className="beacon-muted">No rules yet — add one to choose what pauses.</p>}
+                  {bpRules.map((rule) => (
+                    <div className="beacon-bp-rule" key={rule.id}>
+                      <input
+                        type="checkbox"
+                        checked={rule.enabled}
+                        title="Enable this rule"
+                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, enabled: e.target.checked } : r)))}
+                      />
+                      <select
+                        className="beacon-select"
+                        value={rule.method}
+                        title="Method"
+                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, method: e.target.value } : r)))}
+                      >
+                        <option value="">Any</option>
+                        {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        className="beacon-bp-input"
+                        placeholder="host contains"
+                        spellCheck={false}
+                        value={rule.host}
+                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, host: e.target.value } : r)))}
+                      />
+                      <input
+                        className="beacon-bp-input"
+                        placeholder="url contains"
+                        spellCheck={false}
+                        value={rule.urlContains}
+                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, urlContains: e.target.value } : r)))}
+                      />
+                      <select
+                        className="beacon-select"
+                        value={rule.stage}
+                        title="When to pause"
+                        onChange={(e) => void saveRules(bpRules.map((r) => (r.id === rule.id ? { ...r, stage: e.target.value as BeaconBreakpointRule["stage"] } : r)))}
+                      >
+                        <option value="request">Req</option>
+                        <option value="response">Res</option>
+                        <option value="both">Both</option>
+                      </select>
+                      <button className="icon-btn sm" title="Remove rule" onClick={() => void saveRules(bpRules.filter((r) => r.id !== rule.id))}>
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  ))}
+                  <button className="set-btn" onClick={addRule}>
+                    <Plus size={13} /> Add rule
+                  </button>
+                </div>
+              </section>
+
+              <section className="beacon-set-group">
+                <div className="beacon-set-title">Chaos Mode (fault injection)</div>
+                <label className="beacon-set-row">
+                  <input type="checkbox" checked={chaosEnabled} onChange={(e) => void toggleChaos(e.target.checked)} />
+                  <span className="beacon-set-label">
+                    Enable Chaos Mode
+                    <small>Inject latency, forced errors, dropped connections, or corrupted bodies into matching traffic — see how your client handles real-world failures.</small>
+                  </span>
+                </label>
+                <div className="beacon-chaos-rules">
+                  {chaosRules.length === 0 && <p className="beacon-muted">No rules yet — add one to choose what breaks.</p>}
+                  {chaosRules.map((rule) => (
+                    <div className="beacon-chaos-rule" key={rule.id}>
+                      <div className="beacon-chaos-rule-row">
+                        <input
+                          type="checkbox"
+                          checked={rule.enabled}
+                          title="Enable this rule"
+                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, enabled: e.target.checked } : r)))}
+                        />
+                        <select
+                          className="beacon-select"
+                          value={rule.method}
+                          title="Method"
+                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, method: e.target.value } : r)))}
+                        >
+                          <option value="">Any</option>
+                          {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="beacon-bp-input"
+                          placeholder="host contains"
+                          spellCheck={false}
+                          value={rule.host}
+                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, host: e.target.value } : r)))}
+                        />
+                        <input
+                          className="beacon-bp-input"
+                          placeholder="url contains"
+                          spellCheck={false}
+                          value={rule.urlContains}
+                          onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, urlContains: e.target.value } : r)))}
+                        />
+                        <input
+                          className="beacon-chaos-pct"
+                          type="number"
+                          min={0}
+                          max={100}
+                          title="Probability this rule fires when matched"
+                          value={rule.probabilityPct}
+                          onChange={(e) =>
+                            void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? { ...r, probabilityPct: Number(e.target.value) } : r)))
+                          }
+                        />
+                        <span className="beacon-chaos-pct-suffix">%</span>
+                        <select
+                          className="beacon-select"
+                          value={rule.action.type}
+                          title="What happens when this rule fires"
+                          onChange={(e) =>
+                            void saveChaosRules(
+                              chaosRules.map((r) => (r.id === rule.id ? { ...r, action: defaultChaosAction(e.target.value as ChaosAction["type"]) } : r))
+                            )
+                          }
+                        >
+                          <option value="latency">Latency</option>
+                          <option value="error">Error</option>
+                          <option value="drop">Drop</option>
+                          <option value="corrupt">Corrupt</option>
+                        </select>
+                        <button className="icon-btn sm" title="Remove rule" onClick={() => void saveChaosRules(chaosRules.filter((r) => r.id !== rule.id))}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                      <div className="beacon-chaos-action-fields">
+                        {rule.action.type === "latency" && (
+                          <>
+                            <label>
+                              Delay{" "}
+                              <input
+                                type="number"
+                                min={0}
+                                max={60000}
+                                value={rule.action.delayMs}
+                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { delayMs: Number(e.target.value) }) : r)))}
+                              />{" "}
+                              ms
+                            </label>
+                            <label>
+                              Jitter{" "}
+                              <input
+                                type="number"
+                                min={0}
+                                max={60000}
+                                value={rule.action.jitterMs}
+                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { jitterMs: Number(e.target.value) }) : r)))}
+                              />{" "}
+                              ms
+                            </label>
+                          </>
+                        )}
+                        {rule.action.type === "error" && (
+                          <>
+                            <label>
+                              Status{" "}
+                              <input
+                                type="number"
+                                min={100}
+                                max={599}
+                                value={rule.action.status}
+                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { status: Number(e.target.value) }) : r)))}
+                              />
+                            </label>
+                            <label className="grow">
+                              Body{" "}
+                              <input
+                                placeholder='{"error":"..."} (blank = default)'
+                                spellCheck={false}
+                                value={rule.action.body}
+                                onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { body: e.target.value }) : r)))}
+                              />
+                            </label>
+                          </>
+                        )}
+                        {rule.action.type === "corrupt" && (
+                          <>
+                            <select
+                              className="beacon-select"
+                              value={rule.action.mode}
+                              onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { mode: e.target.value }) : r)))}
+                            >
+                              <option value="truncate">Truncate at</option>
+                              <option value="flip">Flip</option>
+                            </select>
+                            {rule.action.mode === "truncate" ? (
+                              <label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={rule.action.bytes}
+                                  onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { bytes: Number(e.target.value) }) : r)))}
+                                />{" "}
+                                bytes
+                              </label>
+                            ) : (
+                              <label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  value={rule.action.percent}
+                                  onChange={(e) => void saveChaosRules(chaosRules.map((r) => (r.id === rule.id ? withAction(r, { percent: Number(e.target.value) }) : r)))}
+                                />{" "}
+                                % of bytes
+                              </label>
+                            )}
+                          </>
+                        )}
+                        {rule.action.type === "drop" && <span className="beacon-muted">Resets the connection — no response is ever sent.</span>}
+                      </div>
+                    </div>
+                  ))}
+                  <button className="set-btn" onClick={addChaosRule}>
+                    <Plus size={13} /> Add rule
+                  </button>
+                </div>
+                <p className="beacon-set-note">
+                  <AlertTriangle size={12} /> Chaos rules for <code>https://</code> targets only fire when HTTPS decryption is enabled for that host —
+                  otherwise the traffic blind-tunnels and rules never match.
+                </p>
               </section>
 
               <section className="beacon-set-group">
@@ -710,26 +1340,6 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
                 </div>
               </section>
 
-              <section className="beacon-set-group">
-                <div className="beacon-set-title">Plan</div>
-                {limited ? (
-                  <div className="beacon-set-plan">
-                    <p>
-                      <strong>Free</strong> — capture runs for {sessionMinutes} minutes per session, then clears.
-                    </p>
-                    {onUpgrade && (
-                      <button className="set-btn primary" onClick={() => onUpgrade()}>
-                        <Sparkles size={13} /> Upgrade to Pro for unlimited
-                      </button>
-                    )}
-                  </div>
-                ) : (
-                  <p className="beacon-set-plan">
-                    <strong>Pro</strong> — unlimited capture. Thanks for supporting Orbittest!
-                  </p>
-                )}
-              </section>
-
               <p className="beacon-set-note">
                 <ShieldCheck size={12} /> The decryption certificate is unique to this machine and its private key is encrypted by your OS.
                 Captured traffic stays in memory only and is never written to disk.
@@ -739,6 +1349,165 @@ export function BeaconPage({ license, onReplay, onRunningChange, onUpgrade, noti
         </>
       )}
     </main>
+  );
+}
+
+function SessionDiffModal({ name, result, onClose }: { name: string; result: SessionDiff; onClose: () => void }) {
+  const empty = !result.added.length && !result.removed.length && !result.changed.length;
+  return (
+    <div className="beacon-bp-scrim" onClick={onClose}>
+      <div className="beacon-diff-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="beacon-bp-head">
+          <span className="beacon-bp-stage response">
+            <GitCompare size={13} /> Session diff
+          </span>
+          <code title={name}>saved {name} → current</code>
+          <button className="icon-btn" style={{ marginLeft: "auto" }} onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+        <div className="beacon-bp-body">
+          <div className="beacon-diff-summary">
+            <span className="beacon-diff-pill added">+{result.added.length} new</span>
+            <span className="beacon-diff-pill removed">−{result.removed.length} gone</span>
+            <span className="beacon-diff-pill changed">{result.changed.length} changed</span>
+            <span className="beacon-diff-pill">{result.unchanged} unchanged</span>
+          </div>
+          {empty && <p className="beacon-muted">No endpoint-level differences.</p>}
+          {result.changed.map((c) => (
+            <div className="beacon-diff-row changed" key={`c-${c.key}`}>
+              <span className="beacon-diff-key">{c.key}</span>
+              <span className="beacon-diff-detail">
+                {c.statusChanged && (
+                  <span className="beacon-diff-status">
+                    {c.fromStatus ?? "—"} → {c.toStatus ?? "—"}
+                  </span>
+                )}
+                {c.latencyDeltaMs !== 0 && (
+                  <span className={c.latencyDeltaMs > 0 ? "beacon-diff-slower" : "beacon-diff-faster"}>
+                    {c.latencyDeltaMs > 0 ? "+" : ""}
+                    {c.latencyDeltaMs} ms
+                  </span>
+                )}
+              </span>
+            </div>
+          ))}
+          {result.added.map((a) => (
+            <div className="beacon-diff-row added" key={`a-${a.key}`}>
+              <span className="beacon-diff-key">{a.key}</span>
+              <span className="beacon-diff-detail">new endpoint</span>
+            </div>
+          ))}
+          {result.removed.map((r) => (
+            <div className="beacon-diff-row removed" key={`r-${r.key}`}>
+              <span className="beacon-diff-key">{r.key}</span>
+              <span className="beacon-diff-detail">no longer seen</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WsMessages({ detail }: { detail: BeaconDetail }) {
+  const messages = detail.messages || [];
+  return (
+    <section className="beacon-section">
+      <div className="beacon-section-title">
+        <span>WebSocket messages</span>
+        <span className="beacon-body-meta">
+          {messages.length} frame{messages.length === 1 ? "" : "s"} · ↑ {fmtBytes(detail.reqBytes)} ↓ {fmtBytes(detail.resBytes)}
+        </span>
+      </div>
+      {messages.length === 0 ? (
+        <p className="beacon-muted">No messages decoded yet — frames appear here as they flow.</p>
+      ) : (
+        <div className="beacon-ws-log">
+          {messages.map((m, i) => (
+            <div className={`beacon-ws-msg ${m.dir}`} key={i}>
+              <span className={`beacon-ws-dir ${m.dir}`}>{m.dir === "up" ? "▲ sent" : "▼ recv"}</span>
+              {m.kind !== "text" && <span className="beacon-ws-kind">{m.kind}</span>}
+              <code className="beacon-ws-text">{m.text}</code>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BreakpointModal({
+  event,
+  count,
+  onResolve
+}: {
+  event: BeaconBreakpointEvent;
+  count: number;
+  onResolve: (decision: BeaconBreakpointDecision) => void;
+}) {
+  const isReq = event.stage === "request";
+  const [method, setMethod] = useState(event.method);
+  const [url, setUrl] = useState(event.url);
+  const [status, setStatus] = useState(String(event.status ?? 200));
+  const [headers, setHeaders] = useState(headersToText((isReq ? event.reqHeaders : event.resHeaders) || {}));
+  const [body, setBody] = useState((isReq ? event.reqBody : event.resBody) || "");
+
+  const cont = () =>
+    onResolve(
+      isReq
+        ? { action: "continue", method: method.trim() || event.method, url: url.trim() || event.url, reqHeaders: parseHeaderText(headers), reqBody: body }
+        : { action: "continue", status: Number(status) || event.status, resHeaders: parseHeaderText(headers), resBody: body }
+    );
+
+  return (
+    <div className="beacon-bp-scrim">
+      <div className="beacon-bp-modal">
+        <div className="beacon-bp-head">
+          <span className={`beacon-bp-stage ${event.stage}`}>
+            <Bug size={13} /> {isReq ? "Request paused" : "Response paused"}
+          </span>
+          <code title={event.url}>{event.host}</code>
+          {count > 1 && <span className="beacon-bp-more">+{count - 1} more waiting</span>}
+        </div>
+        <div className="beacon-bp-body">
+          {isReq ? (
+            <div className="beacon-compose-line">
+              <select className="beacon-select method" value={method} onChange={(e) => setMethod(e.target.value)}>
+                {["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+              <input className="beacon-compose-url" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} />
+            </div>
+          ) : (
+            <label className="beacon-compose-field">
+              <span>Status code</span>
+              <input className="beacon-bp-input" spellCheck={false} value={status} onChange={(e) => setStatus(e.target.value)} />
+            </label>
+          )}
+          <label className="beacon-compose-field">
+            <span>{isReq ? "Request headers" : "Response headers"}</span>
+            <textarea className="beacon-compose-area" spellCheck={false} rows={4} value={headers} onChange={(e) => setHeaders(e.target.value)} />
+          </label>
+          <label className="beacon-compose-field">
+            <span>{isReq ? "Request body" : "Response body"}</span>
+            <textarea className="beacon-compose-area body" spellCheck={false} rows={7} value={body} onChange={(e) => setBody(e.target.value)} />
+          </label>
+        </div>
+        <div className="beacon-bp-actions">
+          <button className="set-btn primary" onClick={cont}>
+            <Send size={13} /> Continue
+          </button>
+          <button className="set-btn danger" onClick={() => onResolve({ action: "abort" })}>
+            <Ban size={13} /> Abort
+          </button>
+          <span className="beacon-compose-hint">Editing is optional — Continue forwards as shown.</span>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -763,14 +1532,88 @@ function HeaderBlock({ title, headers }: { title: string; headers: Record<string
   );
 }
 
-function BodyBlock({ title, body, mime, truncated }: { title: string; body: string; mime: string; truncated: boolean }) {
+type BodyViewMode = "pretty" | "raw" | "preview";
+
+function BodyBlock({
+  title,
+  body,
+  mime,
+  truncated,
+  notify
+}: {
+  title: string;
+  body: string;
+  mime: string;
+  truncated: boolean;
+  notify: (message: string, kind?: "success" | "error" | "info") => void;
+}) {
+  const kind = useMemo(() => detectKind(body, mime), [body, mime]);
+  const pretty = useMemo(() => prettyBody(body, mime), [body, mime]);
+  const sse = useMemo(() => (isSse(mime) ? parseSse(body) : null), [body, mime]);
+  const [mode, setMode] = useState<BodyViewMode>("pretty");
+
+  // Keep the chosen mode valid for this body (Preview only exists for HTML).
+  const canPreview = kind === "html" && Boolean(body);
+  const activeMode: BodyViewMode = mode === "preview" && !canPreview ? "pretty" : mode;
+
+  const copy = () => {
+    void navigator.clipboard.writeText(activeMode === "raw" ? body : pretty);
+    notify("Body copied to clipboard.", "success");
+  };
+
   return (
     <section className="beacon-section">
       <div className="beacon-section-title">
-        {title}
+        <span>{title}</span>
+        <span className="beacon-body-meta">{bodyMeta(body)}</span>
         {truncated && <span className="beacon-trunc">truncated</span>}
+        {body && (
+          <div className="beacon-body-tools">
+            <div className="beacon-body-modes">
+              <button className={activeMode === "pretty" ? "on" : ""} onClick={() => setMode("pretty")}>
+                Pretty
+              </button>
+              <button className={activeMode === "raw" ? "on" : ""} onClick={() => setMode("raw")}>
+                Raw
+              </button>
+              {canPreview && (
+                <button className={activeMode === "preview" ? "on" : ""} onClick={() => setMode("preview")}>
+                  <Eye size={11} /> Preview
+                </button>
+              )}
+            </div>
+            <button className="icon-btn sm" title="Copy body" onClick={copy}>
+              <Copy size={13} />
+            </button>
+          </div>
+        )}
       </div>
-      {body ? <pre className="beacon-pre">{prettyBody(body, mime)}</pre> : <p className="beacon-muted">Empty.</p>}
+      {!body ? (
+        <p className="beacon-muted">Empty.</p>
+      ) : sse && activeMode === "pretty" ? (
+        <div className="beacon-sse-log">
+          {sse.length === 0 ? (
+            <p className="beacon-muted">No events parsed.</p>
+          ) : (
+            sse.map((ev, i) => (
+              <div className="beacon-sse-ev" key={i}>
+                <span className="beacon-sse-tag">{ev.event || "message"}</span>
+                {ev.id && <span className="beacon-sse-id">id {ev.id}</span>}
+                <code className="beacon-sse-data">{ev.data}</code>
+              </div>
+            ))
+          )}
+        </div>
+      ) : activeMode === "preview" ? (
+        // Fully sandboxed: no scripts, no same-origin, no forms — safe rendering of captured HTML.
+        <iframe className="beacon-preview-frame" sandbox="" srcDoc={body} title="HTML preview" />
+      ) : activeMode === "raw" ? (
+        <pre className="beacon-pre">{body}</pre>
+      ) : kind === "json" ? (
+        <pre className="beacon-pre beacon-json">{highlightJson(pretty)}</pre>
+      ) : (
+        <pre className="beacon-pre">{pretty}</pre>
+      )}
     </section>
   );
 }

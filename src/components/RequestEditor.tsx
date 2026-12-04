@@ -3,7 +3,7 @@ import { Eye, EyeOff, KeyRound, PanelLeftClose, PanelLeftOpen, Plus, Search, Tra
 import type { ApiRequest, AuthType, BodyType, Environment, KeyValueRow, MultipartRow, OAuth2Config } from "../vite-env";
 import { emptyRow, id } from "../lib/model";
 import { SNIPPETS } from "../lib/snippets";
-import { VariableField } from "./VariableField";
+import { VariableField, type QuickVariableTarget } from "./VariableField";
 import { OAuth2Editor } from "./OAuth2Editor";
 import { CodeEditor } from "./CodeEditor";
 import { unresolvedNames, type VarInfo } from "../lib/variable-scan";
@@ -99,12 +99,14 @@ function KVTable({
   label,
   rows,
   onChange,
-  variables
+  variables,
+  quickVariable
 }: {
   label: string;
   rows: KeyValueRow[];
   onChange: (rows: KeyValueRow[]) => void;
   variables: VarInfo[];
+  quickVariable?: QuickVariableTarget;
 }) {
   const [focusTarget, setFocusTarget] = useState<{ id: string; field: "key" | "value" | "description" } | null>(null);
 
@@ -143,6 +145,7 @@ function KVTable({
             onChange={(key) => update(row.id, { key })}
             variables={variables}
             placeholder="Key"
+            quickVariable={quickVariable}
           />
           <VariableField
             variant="cell"
@@ -151,6 +154,7 @@ function KVTable({
             onChange={(value) => update(row.id, { value })}
             variables={variables}
             placeholder="Value"
+            quickVariable={quickVariable}
           />
           <input
             autoFocus={focusTarget?.id === row.id && focusTarget.field === "description"}
@@ -195,11 +199,13 @@ function newMultipartRow(): MultipartRow {
 function MultipartEditor({
   rows,
   onChange,
-  variables
+  variables,
+  quickVariable
 }: {
   rows: MultipartRow[];
   onChange: (rows: MultipartRow[]) => void;
   variables: VarInfo[];
+  quickVariable?: QuickVariableTarget;
 }) {
   const update = (rowId: string, patch: Partial<MultipartRow>) => onChange(rows.map((row) => (row.id === rowId ? { ...row, ...patch } : row)));
 
@@ -213,7 +219,14 @@ function MultipartEditor({
       {rows.map((row) => (
         <div className={`multipart-row ${row.enabled === false ? "disabled" : ""}`} key={row.id}>
           <input type="checkbox" checked={row.enabled !== false} onChange={(event) => update(row.id, { enabled: event.target.checked })} title="Enabled" />
-          <VariableField variant="cell" value={row.key} onChange={(key) => update(row.id, { key })} variables={variables} placeholder="Key" />
+          <VariableField
+            variant="cell"
+            value={row.key}
+            onChange={(key) => update(row.id, { key })}
+            variables={variables}
+            placeholder="Key"
+            quickVariable={quickVariable}
+          />
           <select value={row.kind} onChange={(event) => update(row.id, { kind: event.target.value as "text" | "file" })}>
             <option value="text">Text</option>
             <option value="file">File</option>
@@ -223,7 +236,14 @@ function MultipartEditor({
               {row.fileName ? <span className="mp-fname">{row.fileName}</span> : <span className="mp-pick">Choose file…</span>}
             </button>
           ) : (
-            <VariableField variant="cell" value={row.value || ""} onChange={(value) => update(row.id, { value })} variables={variables} placeholder="Value" />
+            <VariableField
+              variant="cell"
+              value={row.value || ""}
+              onChange={(value) => update(row.id, { value })}
+              variables={variables}
+              placeholder="Value"
+              quickVariable={quickVariable}
+            />
           )}
           <button className="icon-btn danger" title="Remove field" onClick={() => onChange(rows.filter((item) => item.id !== row.id))}>
             <Trash2 size={13} />
@@ -241,12 +261,14 @@ function AuthEditor({
   draft,
   onChange,
   variables,
-  environment
+  environment,
+  quickVariable
 }: {
   draft: ApiRequest;
   onChange: (draft: ApiRequest) => void;
   variables: VarInfo[];
   environment: Environment | null;
+  quickVariable?: QuickVariableTarget;
 }) {
   const auth = draft.auth || { type: "none" as AuthType, addTo: "header" as const };
   const patch = (next: Partial<ApiRequest["auth"]>) => onChange({ ...draft, auth: { ...auth, ...next } });
@@ -273,6 +295,7 @@ function AuthEditor({
             onChange={(token) => patch({ token })}
             variables={variables}
             placeholder="Token or {{variable}}"
+            quickVariable={quickVariable}
           />
         </label>
       )}
@@ -280,7 +303,12 @@ function AuthEditor({
         <div className="auth-grid">
           <label className="field-label">
             Username
-            <VariableField value={auth.username || ""} onChange={(username) => patch({ username })} variables={variables} />
+            <VariableField
+              value={auth.username || ""}
+              onChange={(username) => patch({ username })}
+              variables={variables}
+              quickVariable={quickVariable}
+            />
           </label>
           <label className="field-label">
             Password
@@ -292,11 +320,17 @@ function AuthEditor({
         <div className="auth-grid three">
           <label className="field-label">
             Key
-            <VariableField value={auth.key || ""} onChange={(key) => patch({ key })} variables={variables} placeholder="X-Api-Key" />
+            <VariableField
+              value={auth.key || ""}
+              onChange={(key) => patch({ key })}
+              variables={variables}
+              placeholder="X-Api-Key"
+              quickVariable={quickVariable}
+            />
           </label>
           <label className="field-label">
             Value
-            <VariableField value={auth.value || ""} onChange={(value) => patch({ value })} variables={variables} />
+            <VariableField value={auth.value || ""} onChange={(value) => patch({ value })} variables={variables} quickVariable={quickVariable} />
           </label>
           <label className="field-label">
             Add to
@@ -315,6 +349,7 @@ function AuthEditor({
           environment={environment}
           variables={variables}
           onChange={(oauth2) => patch({ oauth2 })}
+          quickVariable={quickVariable}
         />
       )}
     </div>
@@ -440,9 +475,10 @@ type Props = {
   onChange: (draft: ApiRequest) => void;
   variables: VarInfo[];
   environment: Environment | null;
+  quickVariable?: QuickVariableTarget;
 };
 
-export function RequestEditor({ draft, onChange, variables, environment }: Props) {
+export function RequestEditor({ draft, onChange, variables, environment, quickVariable }: Props) {
   const [section, setSection] = useState<RequestSection>("params");
   const bodyType = draft.bodyType || "none";
 
@@ -509,16 +545,18 @@ export function RequestEditor({ draft, onChange, variables, environment }: Props
         {section === "params" && (
           <>
             <div className="section-caption">Query Params</div>
-            <KVTable label="param" rows={draft.query} onChange={(query) => onChange({ ...draft, query })} variables={variables} />
+            <KVTable label="param" rows={draft.query} onChange={(query) => onChange({ ...draft, query })} variables={variables} quickVariable={quickVariable} />
           </>
         )}
         {section === "headers" && (
           <>
             <div className="section-caption">Headers</div>
-            <KVTable label="header" rows={draft.headers} onChange={(headers) => onChange({ ...draft, headers })} variables={variables} />
+            <KVTable label="header" rows={draft.headers} onChange={(headers) => onChange({ ...draft, headers })} variables={variables} quickVariable={quickVariable} />
           </>
         )}
-        {section === "auth" && <AuthEditor draft={draft} onChange={onChange} variables={variables} environment={environment} />}
+        {section === "auth" && (
+          <AuthEditor draft={draft} onChange={onChange} variables={variables} environment={environment} quickVariable={quickVariable} />
+        )}
         {section === "body" && (
           <div className="body-editor">
             <div className="body-controls">
@@ -547,10 +585,21 @@ export function RequestEditor({ draft, onChange, variables, environment }: Props
               {bodyIsInvalidJson && <span className="field-error">Body is not valid JSON.</span>}
             </div>
             {bodyType === "form" && (
-              <KVTable label="field" rows={draft.formRows || []} onChange={(formRows) => onChange({ ...draft, formRows })} variables={variables} />
+              <KVTable
+                label="field"
+                rows={draft.formRows || []}
+                onChange={(formRows) => onChange({ ...draft, formRows })}
+                variables={variables}
+                quickVariable={quickVariable}
+              />
             )}
             {bodyType === "multipart" && (
-              <MultipartEditor rows={draft.formData || []} onChange={(formData) => onChange({ ...draft, formData })} variables={variables} />
+              <MultipartEditor
+                rows={draft.formData || []}
+                onChange={(formData) => onChange({ ...draft, formData })}
+                variables={variables}
+                quickVariable={quickVariable}
+              />
             )}
             {bodyType === "graphql" && (
               <div className="graphql-editor">
@@ -563,6 +612,7 @@ export function RequestEditor({ draft, onChange, variables, environment }: Props
                     onChange={(query) => onChange({ ...draft, graphql: { variables: draft.graphql?.variables || "", query } })}
                     variables={variables}
                     placeholder={"query {\n  users {\n    id\n    name\n  }\n}"}
+                    quickVariable={quickVariable}
                   />
                 </label>
                 <label className="graphql-field">
@@ -575,6 +625,7 @@ export function RequestEditor({ draft, onChange, variables, environment }: Props
                     onChange={(vars) => onChange({ ...draft, graphql: { query: draft.graphql?.query || "", variables: vars } })}
                     variables={variables}
                     placeholder={'{ "id": 1 }'}
+                    quickVariable={quickVariable}
                   />
                 </label>
               </div>
@@ -588,6 +639,7 @@ export function RequestEditor({ draft, onChange, variables, environment }: Props
                 onChange={(body) => onChange({ ...draft, body })}
                 variables={variables}
                 placeholder={bodyType === "json" ? '{ "hello": "orbit" }' : "Raw body text"}
+                quickVariable={quickVariable}
               />
             )}
             {bodyType === "none" && <p className="muted">This request has no body.</p>}

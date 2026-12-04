@@ -2,31 +2,26 @@ import React, { useEffect, useState } from "react";
 import {
   Blocks,
   Check,
-  Copy,
+  CodeXml,
   Database,
   FileLock2,
   Globe,
   Info,
-  KeyRound,
   Keyboard,
   Network,
   Palette,
   RefreshCw,
   Settings as SettingsIcon,
-  ShieldCheck,
   X
 } from "lucide-react";
-import type { AppInfo, AppSettings, LicenseActivateResult, LicenseState, UpdateStatus } from "../vite-env";
+import type { AppInfo, AppSettings, UpdateStatus } from "../vite-env";
 import { ACCENTS, AUTO_THEME_ID, THEMES } from "../lib/theme";
 
-type Section = "general" | "themes" | "shortcuts" | "data" | "license" | "addons" | "certificates" | "proxy" | "about";
+type Section = "general" | "themes" | "shortcuts" | "data" | "addons" | "certificates" | "proxy" | "about";
 
 type Props = {
   settings: AppSettings;
   appInfo: AppInfo | null;
-  license: LicenseState;
-  onActivateLicense: (key: string) => Promise<LicenseActivateResult>;
-  onDeactivateLicense: () => void;
   onUpdate: (patch: Partial<AppSettings>) => void;
   onClose: () => void;
   onExportWorkspace: () => void;
@@ -42,7 +37,6 @@ const NAV: Array<{ id: Section; label: string; icon: React.ReactNode }> = [
   { id: "themes", label: "Themes", icon: <Palette size={15} /> },
   { id: "shortcuts", label: "Shortcuts", icon: <Keyboard size={15} /> },
   { id: "data", label: "Data", icon: <Database size={15} /> },
-  { id: "license", label: "License", icon: <KeyRound size={15} /> },
   { id: "addons", label: "Add-ons", icon: <Blocks size={15} /> },
   { id: "certificates", label: "Certificates", icon: <FileLock2 size={15} /> },
   { id: "proxy", label: "Proxy", icon: <Network size={15} /> },
@@ -321,10 +315,6 @@ export function SettingsModal(props: Props) {
               </>
             )}
 
-            {section === "license" && (
-              <LicensePane license={props.license} onActivate={props.onActivateLicense} onDeactivate={props.onDeactivateLicense} />
-            )}
-
             {section === "addons" && (
               <div className="set-empty">
                 <Blocks size={28} />
@@ -427,154 +417,24 @@ export function SettingsModal(props: Props) {
                 <div className="about-grid">
                   <span>Platform</span>
                   <code>{props.appInfo?.platform || "—"}</code>
+                  <span>License</span>
+                  <code>MIT</code>
                 </div>
                 <a className="about-link" href="https://orbittest.dev" target="_blank" rel="noreferrer">
                   <Globe size={14} />
                   orbittest.dev
                 </a>
+                <a className="about-link" href="https://github.com/abhay-1994/Orbittest_client" target="_blank" rel="noreferrer">
+                  <CodeXml size={14} />
+                  Source code on GitHub
+                </a>
                 <UpdatesRow />
-                <p className="set-note muted">Local-first API testing — no account, no cloud.</p>
+                <p className="set-note muted">Free and open-source, local-first API testing — no account, no cloud.</p>
               </div>
             )}
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-const TIER_LABEL: Record<string, string> = { pro: "Full (Pro)", limited: "Limited", free: "Free" };
-
-const STATUS_NOTE: Record<string, string> = {
-  active: "Your license is active.",
-  expired: "This key has expired — running on the free tier. Renew to restore full access.",
-  machine_mismatch: "The stored key is not valid.",
-  invalid: "The stored key is not valid.",
-  clock_tamper: "Your system clock looks wrong. Fix the date to restore your license.",
-  unlicensed: "No license key activated. Core API testing is fully available on the free tier."
-};
-
-/** License pane: shows the machine ID for issuing keys, current status, and key activation. */
-function LicensePane({
-  license,
-  onActivate,
-  onDeactivate
-}: {
-  license: LicenseState;
-  onActivate: (key: string) => Promise<LicenseActivateResult>;
-  onDeactivate: () => void;
-}) {
-  const [keyInput, setKeyInput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
-
-  const isPro = license.capabilities.tier === "pro";
-
-  const copyMachineId = async () => {
-    try {
-      await navigator.clipboard.writeText(license.machineId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard may be unavailable */
-    }
-  };
-
-  const activate = async () => {
-    if (!keyInput.trim()) return;
-    setBusy(true);
-    setError("");
-    const result = await onActivate(keyInput.trim());
-    setBusy(false);
-    if (result.ok) setKeyInput("");
-    else setError(result.reason);
-  };
-
-  return (
-    <>
-      <div className="set-group-title">Status</div>
-      <div className={`lic-status ${isPro ? "pro" : "free"}`}>
-        <ShieldCheck size={20} />
-        <div className="lic-status-text">
-          <div className="lic-status-title">
-            {TIER_LABEL[license.capabilities.tier] || "Free"} plan
-            {license.name && license.status === "active" ? ` · ${license.name}` : ""}
-          </div>
-          <div className="lic-status-desc">{STATUS_NOTE[license.status] || ""}</div>
-          {license.status === "active" && (
-            <div className="lic-status-desc">Expires: {license.exp || "never"}</div>
-          )}
-        </div>
-      </div>
-
-      <div className="set-group-title">Unlocked features</div>
-      <div className="lic-feats">
-        <FeatureRow ok={isPro} label="HTML / JSON run report" />
-        <FeatureRow ok={isPro} label="Ghost mock server" />
-        <FeatureRow
-          ok
-          label="Network capture (Beacon)"
-          note={isPro ? "unlimited" : `${Math.round(license.capabilities.beaconSessionMs / 60000)}-min sessions`}
-        />
-        <FeatureRow ok label="Unlimited request sending & history" />
-        <FeatureRow ok label="Data-driven runs (CSV / JSON)" />
-        <FeatureRow ok={isPro} label={`Collections (${isPro ? "unlimited" : `up to ${license.capabilities.maxCollections}`})`} />
-      </div>
-
-      {isPro ? (
-        <>
-          <div className="set-group-title">Manage</div>
-          <Row
-            title="Deactivate license"
-            desc="Remove the key from this computer. You can re-activate it later."
-            control={<button className="set-btn danger" onClick={onDeactivate}>Deactivate</button>}
-          />
-        </>
-      ) : (
-        <>
-          <div className="set-group-title">Activate a key</div>
-          <p className="set-note">
-            Keys are locked to this computer. Send the <strong>Machine ID</strong> below to get a key, then paste it here.
-            Everything is verified offline — no account, no internet required.
-          </p>
-
-          <div className="lic-machine">
-            <span className="lic-machine-label">Machine ID</span>
-            <code className="lic-machine-id">{license.machineId || "—"}</code>
-            <button className="set-btn" onClick={() => void copyMachineId()} title="Copy Machine ID">
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-              {copied ? "Copied" : "Copy"}
-            </button>
-          </div>
-
-          <textarea
-            className="lic-key-input"
-            placeholder="Paste your license key (OTL1.…)"
-            value={keyInput}
-            spellCheck={false}
-            rows={3}
-            onChange={(event) => setKeyInput(event.target.value)}
-          />
-          {error && <p className="set-note danger">{error}</p>}
-          <div className="lic-actions">
-            <button className="set-btn primary" onClick={() => void activate()} disabled={busy || !keyInput.trim()}>
-              {busy ? "Activating…" : "Activate"}
-            </button>
-          </div>
-        </>
-      )}
-    </>
-  );
-}
-
-function FeatureRow({ ok, label, note }: { ok: boolean; label: string; note?: string }) {
-  return (
-    <div className={`lic-feat ${ok ? "on" : "off"}`}>
-      {ok ? <Check size={15} /> : <KeyRound size={14} />}
-      <span>{label}</span>
-      {note && <span className="lic-feat-note">{note}</span>}
-      {!ok && <span className="lic-feat-tag">Full license</span>}
     </div>
   );
 }

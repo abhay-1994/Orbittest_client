@@ -1,18 +1,23 @@
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Copy, Download, Info, Loader2, Rocket, XCircle } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Copy, Download, FileDown, Info, Loader2, Rocket, XCircle } from "lucide-react";
 import type { ApiRequest, Environment, HistoryItem, SchemaNode } from "../vite-env";
 import type { TestResult } from "../lib/tests";
+import type { VarInfo } from "../lib/variable-scan";
 import { toCurl } from "../lib/codegen";
+import { analyzePreflight } from "../lib/preflight";
 import { formatBytes, formatClock, formatJson, statusClass } from "../lib/model";
+import { saveResponseToFile, suggestedFileName } from "../lib/download";
 import { JsonView } from "./JsonView";
+import { PreflightPanel } from "./PreflightPanel";
 
-export type ResponseTab = "response" | "headers" | "cookies" | "timeline" | "tests" | "schema" | "drift" | "actions";
+export type ResponseTab = "response" | "headers" | "cookies" | "timeline" | "tests" | "schema" | "drift" | "actions" | "request";
 type ViewMode = "pretty" | "raw" | "preview";
 
 type Props = {
   response: HistoryItem | null;
   draft: ApiRequest;
   environment: Environment | null;
+  variables: VarInfo[];
   sending: boolean;
   activeTab: ResponseTab;
   onTab: (tab: ResponseTab) => void;
@@ -109,13 +114,21 @@ function DriftList({ response }: { response: HistoryItem }) {
   );
 }
 
-export function ResponsePanel({ response, draft, environment, sending, activeTab, onTab, testResults, onNotify }: Props) {
+export function ResponsePanel({ response, draft, environment, variables, sending, activeTab, onTab, testResults, onNotify }: Props) {
   const [view, setView] = useState<ViewMode>("pretty");
+
+  const preflight = useMemo(() => analyzePreflight(draft, environment, variables), [draft, environment, variables]);
 
   const bodyText = useMemo(() => (response ? formatJson(response.body) : ""), [response]);
   const schemaText = useMemo(() => (response?.schema ? schemaToText(response.schema) : ""), [response]);
   const cookies = useMemo(() => (response?.cookies || []).map(parseCookie), [response]);
-  const isHtml = (response?.headers["content-type"] || "").includes("text/html");
+  const contentType = response?.headers["content-type"] || "";
+  const isHtml = contentType.includes("text/html");
+  // Bodies that couldn't survive a utf8 round trip in the main process (PDFs, images, archives, ...)
+  // arrive base64-encoded — there's nothing readable to pretty-print, so we show a download card instead.
+  const isBinary = response?.bodyEncoding === "base64";
+  const isImagePreview = isBinary && contentType.startsWith("image/");
+  const fileName = useMemo(() => (response ? suggestedFileName(response) : ""), [response]);
 
   const matchedPct = useMemo(() => {
     if (!response?.schema) return null;
@@ -129,20 +142,28 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
     onNotify(`${label} copied to clipboard`, "success");
   }
 
-  function downloadBody() {
+  async function downloadBody() {
     if (!response) return;
-    const blob = new Blob([response.rawBody], { type: response.headers["content-type"] || "text/plain" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = `orbittest_client-response-${response.id.slice(0, 8)}.${isHtml ? "html" : "json"}`;
-    link.click();
-    URL.revokeObjectURL(link.href);
+    const result = await saveResponseToFile(response, fileName);
+    if (result.canceled) return;
+    if (!result.ok) {
+      onNotify(result.error || "Could not save the response.", "error");
+      return;
+    }
+    onNotify(`Saved to ${result.path}`, "success");
   }
 
   const failedTests = testResults.filter((result) => !result.passed).length;
 
+  const preflightDot = preflight.findings.some((f) => f.severity === "danger")
+    ? "fail"
+    : preflight.findings.length
+      ? "warn"
+      : "ok";
+
   const tabs: Array<{ id: ResponseTab; label: string; badge?: number; dot?: "ok" | "warn" | "fail" }> = [
     { id: "response", label: "Response" },
+    { id: "request", label: "Request", dot: response ? preflightDot : undefined },
     { id: "headers", label: "Headers", badge: response ? Object.keys(response.headers).length : 0 },
     { id: "cookies", label: "Cookies", badge: cookies.length },
     { id: "timeline", label: "Timeline" },
@@ -198,15 +219,20 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
         {response && activeTab === "response" && (
           <div className="response-main">
             <div className="view-toolbar">
-              {(["pretty", "raw", "preview"] as ViewMode[]).map((mode) => (
-                <button key={mode} className={`view-mode ${view === mode ? "active" : ""}`} onClick={() => setView(mode)}>
-                  {mode[0].toUpperCase() + mode.slice(1)}
+              {!isBinary &&
+                (["pretty", "raw", "preview"] as ViewMode[]).map((mode) => (
+                  <button key={mode} className={`view-mode ${view === mode ? "active" : ""}`} onClick={() => setView(mode)}>
+                    {mode[0].toUpperCase() + mode.slice(1)}
+                  </button>
+                ))}
+              <span className="view-format">
+                {isBinary ? contentType || "File" : isHtml ? "HTML" : typeof response.body === "object" && response.body !== null ? "JSON" : "Text"}
+              </span>
+              {!isBinary && (
+                <button className="icon-btn" title="Copy body" onClick={() => copyText(view === "raw" ? response.rawBody : bodyText, "Body")}>
+                  <Copy size={13} />
                 </button>
-              ))}
-              <span className="view-format">{isHtml ? "HTML" : typeof response.body === "object" && response.body !== null ? "JSON" : "Text"}</span>
-              <button className="icon-btn" title="Copy body" onClick={() => copyText(view === "raw" ? response.rawBody : bodyText, "Body")}>
-                <Copy size={13} />
-              </button>
+              )}
               <button className="icon-btn" title="Download body" onClick={downloadBody}>
                 <Download size={13} />
               </button>
@@ -215,6 +241,21 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
               <div className="response-error">
                 <XCircle size={16} />
                 {response.error}
+              </div>
+            ) : isBinary ? (
+              <div className="file-response">
+                {isImagePreview ? (
+                  <img className="file-response-image" src={`data:${contentType};base64,${response.rawBody}`} alt={fileName} />
+                ) : (
+                  <FileDown size={30} />
+                )}
+                <strong>{fileName}</strong>
+                <span className="muted">
+                  {(contentType || "application/octet-stream").split(";")[0]} · {formatBytes(response.sizeBytes)}
+                </span>
+                <button className="action-btn" onClick={downloadBody}>
+                  <Download size={13} /> Download file
+                </button>
               </div>
             ) : view === "preview" ? (
               isHtml ? (
@@ -250,6 +291,12 @@ export function ResponsePanel({ response, draft, environment, sending, activeTab
           ) : (
             <p className="muted pad">No JSON schema — response body is not JSON.</p>
           )
+        )}
+
+        {response && activeTab === "request" && (
+          <div className="preflight-tab">
+            <PreflightPanel result={preflight} />
+          </div>
         )}
 
         {response && activeTab === "actions" && (

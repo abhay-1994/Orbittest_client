@@ -4,8 +4,7 @@
  *
  * Security model:
  *   - Client secrets and access/refresh tokens are NEVER written to the workspace file. They
- *     live in an OS-encrypted store (Electron safeStorage / DPAPI), keyed per request id —
- *     same approach as the license vault (see license.cjs).
+ *     live in an OS-encrypted store (Electron safeStorage / DPAPI), keyed per request id.
  *   - The renderer only ever sees token *metadata* (whether a token/secret exists, expiry,
  *     scope) — never the raw secret or token value.
  *   - Authorization-code flow uses PKCE (S256) and a CSRF `state` check by default.

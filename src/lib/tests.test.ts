@@ -64,6 +64,25 @@ describe("runTestScript", () => {
     expect(writes.environment).toEqual({ token: "abc" });
   });
 
+  it("records an explicit { secret: true } mark per persisted scope", async () => {
+    const { writes } = await runTestScript(
+      `ot.setEnvVar("token", "t", { secret: true });
+       ot.setCollectionVar("colKey", "c", { secret: true });
+       ot.setGlobalVar("plain", "g");`,
+      item(),
+      null
+    );
+    expect(writes.secrets?.environment).toEqual(["token"]);
+    expect(writes.secrets?.collection).toEqual(["colKey"]);
+    expect(writes.secrets?.global).toEqual([]);
+  });
+
+  it("ignores { secret: true } on setVar — local writes never persist", async () => {
+    const { writes } = await runTestScript(`ot.setVar("temp", "x", { secret: true });`, item(), null);
+    expect(writes.local).toEqual({ temp: "x" });
+    expect(writes.secrets).toEqual({ environment: [], collection: [], global: [] });
+  });
+
   it("reports a script syntax error as a failed result rather than throwing", async () => {
     const { results } = await runTestScript(`this is not valid js (((`, item(), null);
     expect(results[0].passed).toBe(false);

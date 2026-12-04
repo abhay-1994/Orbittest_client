@@ -6,7 +6,7 @@
  * userData; its contents are the git-friendly snapshot produced by buildGitTree() in
  * import-export.cjs, so commits diff and merge cleanly and never contain run history.
  *
- * Security model (mirrors oauth.cjs / license.cjs):
+ * Security model (mirrors oauth.cjs):
  *   - The Personal Access Token is NEVER written to the workspace. It lives in an OS-encrypted
  *     store (Electron safeStorage / DPAPI) at userData/orbit-git.dat.
  *   - The renderer only learns whether a token exists (hasToken) — never its value.
@@ -121,12 +121,7 @@ async function syncWorkingTree(workspace) {
     await fsp.writeFile(target, content);
   }
   // Drop stale files previously written by us (collections that were removed).
-  let existing = [];
-  try {
-    existing = await gitClient.listFiles({ fs, dir: repoDir });
-  } catch {
-    existing = [];
-  }
+  const existing = await gitClient.listFiles({ fs, dir: repoDir }).catch(() => []);
   for (const rel of existing) {
     if (!wanted.has(rel)) {
       await fsp.rm(path.join(repoDir, rel), { force: true });

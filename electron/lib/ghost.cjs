@@ -9,6 +9,11 @@ const path = require("node:path");
 let server = null;
 let state = { running: false, port: null, routes: [] };
 
+// Ghost binds this fixed local port so the base URL survives restarts — stopping fully closes
+// the listener (and drops keep-alive connections), freeing the port for the next start. Only
+// when another process already holds it do we fall back to an OS-assigned free port.
+const PREFERRED_PORT = 4090;
+
 // App logo, read once and cached, served at /__orbit__/logo.png for the dashboard.
 let logoCache;
 function getLogo() {
@@ -35,12 +40,99 @@ function recordHit(entry) {
   if (state.log.length > LOG_CAP) state.log.length = LOG_CAP;
 }
 
+/**
+ * Split a `/users/:id` pattern into its segments for matching, or return null for static paths
+ * (no `:param` segment) so callers can skip them. Segment matching is used instead of a compiled
+ * RegExp so untrusted request paths can never trigger regex backtracking (ReDoS) and literal
+ * segments containing regex metacharacters (e.g. /files/a.b(c)) are compared verbatim.
+ */
+function patternSegments(pattern) {
+  if (!pattern || pattern.indexOf(":") === -1) return null;
+  return pattern.split("/");
+}
+
+/**
+ * Match a request pathname against pattern segments: `:param` matches any single non-empty
+ * segment, every other segment must match verbatim. Trailing slashes are ignored. O(segments),
+ * no regex engine involved.
+ */
+function matchSegments(segs, pathname) {
+  if (!segs) return false;
+  const parts = pathname.replace(/\/+$/, "").split("/");
+  if (parts.length !== segs.length) return false;
+  for (let i = 0; i < segs.length; i++) {
+    if (segs[i].startsWith(":")) {
+      if (parts[i] === "") return false;
+    } else if (segs[i] !== parts[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Pull the param values out of a pathname using its pattern: ("/users/:id","/users/7") -> ["7"]. */
+function extractParams(pattern, pathname) {
+  const ps = pattern.split("/");
+  const us = pathname.replace(/\/+$/, "").split("/");
+  if (ps.length !== us.length) return [];
+  const vals = [];
+  for (let i = 0; i < ps.length; i++) {
+    if (ps[i].startsWith(":")) {
+      let raw = us[i] || "";
+      try {
+        raw = decodeURIComponent(raw);
+      } catch {
+        /* keep the raw segment if it isn't valid percent-encoding */
+      }
+      vals.push(raw);
+    }
+  }
+  return vals;
+}
+
+/**
+ * Echo the requested id back into the recorded body: if /users/1 was recorded and /users/2 is
+ * called, replace the value 1 with 2 wherever it appears (matching whole primitive values, not
+ * substrings, so 1 never corrupts 100). Returns the body unchanged when nothing differs.
+ */
+function echoParams(body, fromVals, toVals) {
+  const map = new Map();
+  const n = Math.min(fromVals.length, toVals.length);
+  for (let i = 0; i < n; i++) {
+    if (fromVals[i] !== toVals[i]) map.set(fromVals[i], toVals[i]);
+  }
+  if (!map.size || body == null || typeof body !== "object") return body;
+  const asNumber = (s) => (s.trim() !== "" && String(Number(s)) === s ? Number(s) : null);
+  const walk = (value) => {
+    if (Array.isArray(value)) return value.map(walk);
+    if (value && typeof value === "object") {
+      const out = {};
+      for (const key of Object.keys(value)) {
+        // Skip prototype-polluting keys outright rather than copying them through.
+        if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+        out[key] = walk(value[key]);
+      }
+      return out;
+    }
+    if (typeof value === "string" && map.has(value)) return map.get(value);
+    if (typeof value === "number" && map.has(String(value))) {
+      const replacement = map.get(String(value));
+      const num = asNumber(replacement);
+      return num === null ? replacement : num;
+    }
+    return value;
+  };
+  return walk(body);
+}
+
 function ghostDashboardHtml(scenarios, port) {
   const baseUrl = `http://127.0.0.1:${port}`;
   // The page renders from this seed, then streams live state from /__orbit__/state.
+  // Escape `<` so a recorded path containing `</script>` can't break out of the inline
+  // <script> block — JSON.stringify alone does not neutralise that.
   const seed = JSON.stringify(
-    scenarios.map((s) => ({ method: s.method, path: s.path, status: s.status, delayMs: s.delayMs || 0, hits: s.hits || 0 }))
-  );
+    scenarios.map((s) => ({ method: s.method, path: s.path, pattern: s.pattern || null, status: s.status, delayMs: s.delayMs || 0, hits: s.hits || 0 }))
+  ).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Orbittest Ghost — Control Center</title>
@@ -266,7 +358,7 @@ function ghostDashboardHtml(scenarios, port) {
             &bull; CORS open (<code>Access-Control-Allow-Origin: *</code>)<br>
             &bull; Every response carries <code>x-orbittest-ghost: true</code><br>
             &bull; Unknown paths return <code>404</code> + the known route list<br>
-            &bull; Fresh random port each time the server starts
+            &bull; ${port === PREFERRED_PORT ? `Fixed port <code>${port}</code> — the base URL survives restarts` : `Usual port <code>${PREFERRED_PORT}</code> was busy — using <code>${port}</code> for this session`}
           </div>
         </div>
       </div>
@@ -322,7 +414,7 @@ function ghostDashboardHtml(scenarios, port) {
       el.innerHTML=
         '<div class="r-row">'+
           '<div class="m '+r.method.toLowerCase()+'">'+r.method+'</div>'+
-          '<div class="r-mid"><div class="r-path">'+esc(r.path)+'</div>'+
+          '<div class="r-mid"><div class="r-path">'+esc(r.path)+(r.pattern?' <span title="Dynamic route — any value matches" style="font-family:var(--mono);font-size:11px;color:var(--cy);background:rgba(34,211,238,.1);border:1px solid rgba(34,211,238,.25);padding:1px 6px;border-radius:6px;margin-left:6px">'+esc(r.pattern)+'</span>':'')+'</div>'+
             '<div class="r-meta"><span class="badge '+(ok?'ok':'err')+'">'+r.status+'</span>'+
             '<span><b>'+(r.delayMs||0)+'</b> ms delay</span></div></div>'+
           '<div class="r-acts"><span class="hits-pill" data-hits="'+i+'">'+(r.hits||0)+'</span>'+
@@ -415,8 +507,9 @@ function stopGhostServer() {
 
 async function startGhostServer(routes) {
   await stopGhostServer();
-  const scenarios = (routes || []).filter((route) => route && route.path).map((route) => ({ ...route, hits: 0 }));
+  const scenarios = (routes || []).filter((route) => route && route.path).map((route) => ({ ...route, hits: 0, _segs: patternSegments(route.pattern) }));
   server = http.createServer((req, res) => {
+   try {
     const url = new URL(req.url, "http://localhost");
     if (url.pathname === "/__orbit__") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -442,44 +535,97 @@ async function startGhostServer(routes) {
           responsesServed: state.responsesServed || 0,
           startedAt: state.startedAt || Date.now(),
           log: state.log || [],
-          routes: scenarios.map((s) => ({ method: s.method, path: s.path, status: s.status, delayMs: s.delayMs || 0, hits: s.hits || 0 }))
+          routes: scenarios.map((s) => ({ method: s.method, path: s.path, pattern: s.pattern || null, status: s.status, delayMs: s.delayMs || 0, hits: s.hits || 0 }))
         })
       );
       return;
     }
+    // Exact literal matches win; dynamic-param patterns (/users/:id) are the fallback so a
+    // single recorded /users/1 also serves /users/2, /users/42, etc.
     const scenario =
       scenarios.find((item) => item.path === url.pathname && item.method === req.method) ||
-      scenarios.find((item) => item.path === url.pathname);
+      scenarios.find((item) => item.path === url.pathname) ||
+      scenarios.find((item) => item._segs && item.method === req.method && matchSegments(item._segs, url.pathname)) ||
+      scenarios.find((item) => item._segs && matchSegments(item._segs, url.pathname));
     if (!scenario) {
       recordHit({ method: req.method, path: url.pathname, status: 404, ms: 0, ts: Date.now() });
       res.writeHead(404, { "content-type": "application/json", "x-orbittest-ghost": "true" });
-      res.end(JSON.stringify({ error: "No ghost route matches this path.", routes: scenarios.map((s) => `${s.method} ${s.path}`) }, null, 2));
+      res.end(JSON.stringify({ error: "No ghost route matches this path.", routes: scenarios.map((s) => `${s.method} ${s.pattern || s.path}`) }, null, 2));
       return;
     }
     scenario.hits = (scenario.hits || 0) + 1;
     state.responsesServed = (state.responsesServed || 0) + 1;
-    const ms = Number(scenario.delayMs || 0);
+    // Clamp the delay to a sane 0–60s so a bad value can't NaN the timer or hang a socket.
+    const ms = Math.min(Math.max(Number(scenario.delayMs) || 0, 0), 60000);
     recordHit({ method: req.method, path: url.pathname, status: scenario.status || 200, ms, ts: Date.now() });
+    // When matched via a dynamic pattern, echo the requested id into the recorded body so
+    // /users/2 reads as user 2 rather than the recorded user 1.
+    let body = scenario.body ?? { message: "Orbittest_Client Ghost response" };
+    if (scenario._segs && scenario.pattern && scenario.path !== url.pathname) {
+      body = echoParams(body, extractParams(scenario.pattern, scenario.path), extractParams(scenario.pattern, url.pathname));
+    }
     setTimeout(() => {
-      res.writeHead(scenario.status || 200, {
-        "content-type": "application/json",
-        "access-control-allow-origin": "*",
-        "x-orbittest-ghost": "true"
-      });
-      res.end(JSON.stringify(scenario.body ?? { message: "Orbittest_Client Ghost response" }, null, 2));
+      // The timer fires outside the request try/catch, so guard the write here too.
+      try {
+        res.writeHead(scenario.status || 200, {
+          "content-type": "application/json",
+          "access-control-allow-origin": "*",
+          "x-orbittest-ghost": "true"
+        });
+        res.end(JSON.stringify(body, null, 2));
+      } catch {
+        try {
+          res.destroy();
+        } catch {
+          /* socket already gone */
+        }
+      }
     }, ms);
+   } catch (error) {
+      // Never let a malformed request take the server (and the app) down — fail soft with a 500.
+      try {
+        res.writeHead(500, { "content-type": "application/json", "x-orbittest-ghost": "true" });
+        res.end(JSON.stringify({ error: "Ghost server error", detail: String(error && error.message || error) }, null, 2));
+      } catch {
+        /* response already started or socket gone — nothing more to do */
+      }
+    }
   });
-  return new Promise((resolve, reject) => {
-    server.once("error", (error) => {
-      server = null;
-      reject(error);
+  const listenOn = (port) =>
+    new Promise((resolve, reject) => {
+      const onError = (error) => reject(error);
+      server.once("error", onError);
+      server.listen(port, "127.0.0.1", () => {
+        server.removeListener("error", onError);
+        resolve(server.address().port);
+      });
     });
-    server.listen(0, "127.0.0.1", () => {
-      const port = server.address().port;
-      state = { running: true, port, url: `http://127.0.0.1:${port}`, routes: scenarios, responsesServed: 0, startedAt: Date.now(), log: [] };
-      resolve(state);
-    });
-  });
+  try {
+    let port;
+    let preferredPortBusy = false;
+    try {
+      port = await listenOn(PREFERRED_PORT);
+    } catch (error) {
+      if (error?.code !== "EADDRINUSE" && error?.code !== "EACCES") throw error;
+      preferredPortBusy = true;
+      port = await listenOn(0);
+    }
+    state = {
+      running: true,
+      port,
+      preferredPort: PREFERRED_PORT,
+      preferredPortBusy,
+      url: `http://127.0.0.1:${port}`,
+      routes: scenarios,
+      responsesServed: 0,
+      startedAt: Date.now(),
+      log: []
+    };
+    return state;
+  } catch (error) {
+    server = null;
+    throw error;
+  }
 }
 
-module.exports = { startGhostServer, stopGhostServer, getGhostState };
+module.exports = { startGhostServer, stopGhostServer, getGhostState, PREFERRED_PORT };

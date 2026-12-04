@@ -50,6 +50,10 @@ export type RequestResult = {
   name: string;
   method: string;
   url: string;
+  /** Name of the collection the request belongs to (used for the JUnit classname path). */
+  collection: string;
+  /** Folder within the collection, when the request is filed in one. */
+  folder?: string;
   iteration: number;
   status: number;
   ok: boolean;
@@ -160,7 +164,7 @@ function pickEnvironment(ws: Workspace, selector?: string): Environment | null {
   return envs.find((e) => e.id === ws.activeEnvironmentId) || null;
 }
 
-type Selected = { request: ApiRequest; collectionId: string };
+type Selected = { request: ApiRequest; collectionId: string; collectionName: string };
 
 function selectRequests(ws: Workspace, opts: RunOptions): Selected[] {
   let collections = ws.collections || [];
@@ -173,7 +177,7 @@ function selectRequests(ws: Workspace, opts: RunOptions): Selected[] {
   for (const collection of collections) {
     for (const request of collection.requests || []) {
       if (opts.folder && (request.folder || "").toLowerCase() !== opts.folder.toLowerCase()) continue;
-      out.push({ request, collectionId: collection.id });
+      out.push({ request, collectionId: collection.id, collectionName: collection.name });
     }
   }
   return out;
@@ -254,7 +258,7 @@ export async function runCli(opts: RunOptions): Promise<RunReport> {
     const iteration = i + 1;
     carry = {}; // reset per iteration so runs are independent
 
-    for (const { request, collectionId } of requests) {
+    for (const { request, collectionId, collectionName } of requests) {
       const baseEnv = effectiveEnvironment(ws, collectionId, selectedEnv);
       const preEnv = overlayEnvironment(baseEnv, carry);
 
@@ -266,6 +270,8 @@ export async function runCli(opts: RunOptions): Promise<RunReport> {
         name: request.name,
         method: request.method,
         url: resolveVariables(request.url, sendEnv),
+        collection: collectionName,
+        folder: request.folder || undefined,
         iteration,
         status: 0,
         ok: false,

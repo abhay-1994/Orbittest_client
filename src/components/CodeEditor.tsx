@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { highlightJs } from "../lib/js-highlight";
 
 type Props = {
@@ -34,16 +34,17 @@ export function CodeEditor({ value, onChange, textareaRef, placeholder, classNam
     return nodes;
   }, [value]);
 
-  const syncScroll = useCallback(() => {
+  // Plain function on purpose: it only reads refs, so memoizing it buys nothing.
+  function syncScroll() {
     const el = ref.current;
     const back = backdropRef.current;
     if (el && back) {
       back.scrollTop = el.scrollTop;
       back.scrollLeft = el.scrollLeft;
     }
-  }, [ref]);
+  }
 
-  useEffect(syncScroll);
+  useEffect(() => syncScroll());
 
   return (
     <div className={`code-editor ${className || ""}`}>

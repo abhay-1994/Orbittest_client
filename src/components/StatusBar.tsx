@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Terminal, X } from "lucide-react";
+import { SquareTerminal, Terminal, X } from "lucide-react";
 
 type Props = {
   timeoutMs: number;
@@ -7,12 +7,14 @@ type Props = {
   consoleOpen: boolean;
   consoleCount: number;
   onToggleConsole: () => void;
+  terminalOpen: boolean;
+  onToggleTerminal: () => void;
   onCancel: () => void;
   onSend: () => void;
   onSave: () => void;
 };
 
-export function StatusBar({ timeoutMs, sending, consoleOpen, consoleCount, onToggleConsole, onCancel, onSend, onSave }: Props) {
+export function StatusBar({ timeoutMs, sending, consoleOpen, consoleCount, onToggleConsole, terminalOpen, onToggleTerminal, onCancel, onSend, onSave }: Props) {
   const [online, setOnline] = useState(navigator.onLine);
 
   useEffect(() => {
@@ -36,6 +38,14 @@ export function StatusBar({ timeoutMs, sending, consoleOpen, consoleCount, onTog
         <Terminal size={12} />
         Console
         {consoleCount > 0 && <span className="console-badge">{consoleCount > 999 ? "999+" : consoleCount}</span>}
+      </button>
+      <button
+        className={`status-action console-toggle ${terminalOpen ? "active" : ""}`}
+        onClick={onToggleTerminal}
+        title="Toggle the integrated Terminal (Ctrl+`)"
+      >
+        <SquareTerminal size={12} />
+        Terminal
       </button>
       <div className="status-right">
         <span className="status-hint">Timeout: {Math.round(timeoutMs / 1000)}s</span>

@@ -157,6 +157,9 @@ export type HistoryItem = {
   cookies?: string[];
   body: unknown;
   rawBody: string;
+  /** How `rawBody` is encoded. Non-text bodies (PDF, images, zips, ...) that can't survive a utf8
+   *  round trip are carried as base64 so downloads reproduce the exact bytes; omitted/"utf8" otherwise. */
+  bodyEncoding?: "utf8" | "base64";
   truncated?: boolean;
   schema: SchemaNode | null;
   schemaDiff: SchemaDiffEntry[];
@@ -164,9 +167,14 @@ export type HistoryItem = {
   createdAt: string;
 };
 
+/** How Ghost simulates response latency: instant, the recorded time, or recorded + 2s. */
+export type GhostLatencyMode = "off" | "real" | "slow";
+
 export type GhostRoute = {
   method: string;
   path: string;
+  /** Dynamic-param pattern (e.g. /users/:id) when the path has id-like segments; matched as a fallback. */
+  pattern?: string;
   status: number;
   delayMs: number;
   body: unknown;
@@ -179,7 +187,11 @@ export type GhostState = {
   url?: string;
   routes?: GhostRoute[];
   responsesServed?: number;
-  /** Set when a start request was refused (e.g. licensing). */
+  /** The fixed port Ghost always tries first (stable across restarts). */
+  preferredPort?: number;
+  /** True when another process held the preferred port and Ghost fell back to a free one. */
+  preferredPortBusy?: boolean;
+  /** Set when a start request failed. */
   error?: string;
 };
 
@@ -197,6 +209,15 @@ export type BeaconRow = {
   ok: boolean;
   tunnel: boolean;
   decrypted: boolean;
+  /** This exchange was produced by Edit & Resend, not captured from live traffic. */
+  replayed: boolean;
+  /** This exchange passed through a breakpoint (it may have been edited mid-flight). */
+  breakpointed: boolean;
+  /** This exchange was mutated by a Chaos Mode rule (null when not). */
+  chaos: ChaosApplied | null;
+  /** This is a WebSocket connection (method "WS"); wsMessages = decoded frame count. */
+  ws?: boolean;
+  wsMessages?: number;
   mime: string;
   durationMs: number;
   resBytes: number;
@@ -208,6 +229,179 @@ export type BeaconRow = {
   /** Response carried a Cache-Control / Expires header. */
   cacheControl: boolean;
 };
+
+/** A saved Beacon capture session (the on-disk format for save/reopen/diff). */
+export type BeaconSession = {
+  orbittestBeaconSession: number;
+  savedAt: string;
+  redacted: boolean;
+  count: number;
+  entries: Array<{
+    id: string;
+    ts: number;
+    method: string;
+    scheme: string;
+    host: string;
+    path: string;
+    url: string;
+    status: number;
+    ok: boolean;
+    tunnel?: boolean;
+    ws?: boolean;
+    decrypted?: boolean;
+    durationMs: number;
+    mime: string;
+    reqBytes: number;
+    resBytes: number;
+    error?: string | null;
+  }>;
+};
+
+/** A breakpoint rule: pause an exchange when host/method/url match, at the given stage. */
+export type BeaconBreakpointRule = {
+  id: string;
+  enabled: boolean;
+  host: string;
+  method: string;
+  urlContains: string;
+  stage: "request" | "response" | "both";
+};
+
+/** A paused exchange pushed to the renderer for editing (request- or response-stage). */
+export type BeaconBreakpointEvent = {
+  id: string;
+  stage: "request" | "response";
+  method: string;
+  url: string;
+  host: string;
+  decrypted: boolean;
+  reqHeaders?: Record<string, string>;
+  reqBody?: string;
+  status?: number;
+  resHeaders?: Record<string, string>;
+  resBody?: string;
+};
+
+/** The renderer's verdict for a paused exchange. */
+export type BeaconBreakpointDecision = {
+  action: "continue" | "abort";
+  method?: string;
+  url?: string;
+  reqHeaders?: Record<string, string>;
+  reqBody?: string;
+  status?: number;
+  resHeaders?: Record<string, string>;
+  resBody?: string;
+};
+
+/** A single chaos action: what a matched exchange should have done to it. */
+export type ChaosAction =
+  | { type: "latency"; delayMs: number; jitterMs: number }
+  | { type: "error"; status: number; body: string }
+  | { type: "drop" }
+  | { type: "corrupt"; mode: "truncate" | "flip"; bytes: number; percent: number };
+
+/** A chaos rule: inject a fault into exchanges matching host/method/url, at the given probability.
+ *  Unlike breakpoint rules (any match pauses), only the FIRST enabled matching rule (array order)
+ *  fires — one fault applies per exchange. */
+export type ChaosRule = {
+  id: string;
+  enabled: boolean;
+  host: string;
+  method: string;
+  urlContains: string;
+  /** 0-100. 100 = always fires when matched; real chaos tools apply faults probabilistically. */
+  probabilityPct: number;
+  action: ChaosAction;
+};
+
+/** Which rule/action mutated a captured exchange, surfaced on the row + detail for a visible badge. */
+export type ChaosApplied = { ruleId: string; action: ChaosAction["type"] };
+
+/** Surge (load testing) run configuration — v1 targets a single saved request. */
+export type SurgeRunConfig = {
+  collectionId: string;
+  requestId: string;
+  environmentId?: string;
+  vus: number;
+  durationSec?: number;
+  /** Total fires across ALL virtual users — a shared budget, so fast VUs take more of it than slow ones. */
+  requestCount?: number;
+  /** Fires per virtual user (JMeter's loop count). `iterations: 1` with no ramp is exactly one
+   *  simultaneous wave of `vus` requests; total fires are always `vus * iterations`. */
+  iterations?: number;
+  rampSec?: number;
+};
+
+export type SurgeLatency = { p50: number; p90: number; p95: number; p99: number; min: number; max: number; avg: number };
+/** Fixed-bucket latency distribution (see electron/lib/histogram.cjs) — `buckets[i]` counts samples
+ *  under `edges[i]` ms (and above `edges[i-1]`); the final bucket counts everything past the last edge. */
+export type SurgeLatencyHistogram = { edges: number[]; buckets: number[] };
+export type SurgeSeriesPoint = { t: number; rps: number; p95: number; errors: number };
+export type SurgeStopReason = "duration" | "count" | "iterations" | "manual" | "ceiling";
+export type SurgeStatusCounts = { "2xx": number; "3xx": number; "4xx": number; "5xx": number; err: number };
+
+/** Live (or last-completed) state of the single, app-wide Surge run. */
+export type SurgeSnapshot = {
+  runId: string;
+  running: boolean;
+  startedAt: number;
+  elapsedMs: number;
+  activeVUs: number;
+  targetVUs: number;
+  /** Configured fires per VU, or 0 when this run is bounded by duration/count instead. */
+  targetIterations?: number;
+  requestsSent: number;
+  requestsCompleted: number;
+  requestsInFlight: number;
+  errors: number;
+  bytesReceived: number;
+  rps: number;
+  avgRps: number;
+  latency: SurgeLatency;
+  latencyHistogram: SurgeLatencyHistogram;
+  statusCounts: SurgeStatusCounts;
+  series: SurgeSeriesPoint[];
+  done: boolean;
+  stopReason?: SurgeStopReason;
+  error?: string | null;
+  requestId: string;
+  requestName: string;
+  requestMethod: string;
+  requestUrl: string;
+};
+
+/** A completed run's persisted record (NDJSON history, one per run, never one per request). */
+export type SurgeRunSummary = {
+  runId: string;
+  ts: number;
+  /** The engine stores every unused stop mode as 0, so a truthy field identifies the mode that ran.
+   *  `iterations` is optional because runs recorded before that mode existed simply have no such key. */
+  config: { vus: number; durationSec: number; requestCount: number; iterations?: number; rampSec: number };
+  durationMs: number;
+  requestsSent: number;
+  requestsCompleted: number;
+  errors: number;
+  bytesReceived: number;
+  avgRps: number;
+  latency: SurgeLatency;
+  latencyHistogram: SurgeLatencyHistogram;
+  statusCounts: SurgeStatusCounts;
+  series: SurgeSeriesPoint[];
+  stopReason: SurgeStopReason;
+  requestId: string;
+  requestName: string;
+  requestMethod: string;
+  requestUrl: string;
+  /** Present only on runs read in from a shared `.otc` file. Someone else's machine, network, and
+   *  target are not a valid baseline for yours, so these are excluded from run-to-run comparison. */
+  imported?: { at: number; from?: string };
+};
+
+/** `otc` re-opens in Orbittest; `html` is a standalone document for people; `json` is for tooling. */
+export type SurgeReportFormat = "otc" | "html" | "json";
+
+export type SurgeStartResult ={ ok: true; runId: string; config: SurgeRunConfig; warning?: string } | { ok: false; error: string; warning?: string };
 
 /** Decryption CA trust state surfaced to the renderer (never the private key). */
 export type BeaconCaStatus = {
@@ -227,6 +421,17 @@ export type BeaconDetail = BeaconRow & {
   resTruncated: boolean;
   reqBytes: number;
   note: string | null;
+  /** Decoded WebSocket messages (present only for ws connections). */
+  messages?: BeaconWsMessage[];
+};
+
+/** One decoded WebSocket frame in a captured connection. */
+export type BeaconWsMessage = {
+  dir: "up" | "down";
+  kind: "text" | "binary" | "ping" | "pong" | "close" | "continuation" | string;
+  ts: number;
+  bytes: number;
+  text: string;
 };
 
 export type BeaconCounters = { http: number; tunnels: number; decrypted: number; bytesIn: number; bytesOut: number; startedAt: number };
@@ -262,16 +467,17 @@ export type BeaconState = {
   decryptHosts: string[];
   /** Bytes retained per captured body. */
   bodyCap: number;
+  /** Breakpoint (intercept & edit) configuration + count of currently-paused exchanges. */
+  breakpoints: { enabled: boolean; rules: BeaconBreakpointRule[]; pending: number };
+  /** Chaos Mode (fault injection) configuration. */
+  chaos: { enabled: boolean; rules: ChaosRule[] };
+  /** Device-capture mode: proxy bound to the LAN (opt-in). lanAddress is this machine's IP. */
+  lan: boolean;
+  lanAddress: string | null;
   captured: number;
   counters: BeaconCounters;
   lifetime: BeaconLifetime;
   systemProxyOn: boolean;
-  /** Epoch ms when the current free session auto-ends (0 = unlimited / not running). */
-  sessionEndsAt: number;
-  /** This tier's session cap in ms (0 = unlimited). */
-  sessionMs: number;
-  /** True when the last session ended by hitting the time limit. */
-  expired: boolean;
   /** Present on the start response: outcome of the OS proxy handoff. */
   systemProxy?: BeaconSystemProxy;
 };
@@ -537,41 +743,29 @@ export type UpdateStatus =
 
 export type UpdateCheckResult = { ok: boolean; version?: string; reason?: string; message?: string };
 
-export type LicenseTier = "pro" | "limited" | "free";
+export type TerminalShell = { id: string; label: string; path: string };
 
-export type LicenseStatus =
-  | "active"
-  | "invalid"
-  | "machine_mismatch"
-  | "expired"
-  | "clock_tamper"
-  | "unlicensed";
-
-export type LicenseCapabilities = {
-  tier: LicenseTier;
-  report: boolean;
-  ghost: boolean;
-  beacon: boolean;
-  /** Max Beacon capture-session length in ms for this tier. 0 = unlimited (Pro). */
-  beaconSessionMs: number;
-  maxCollections: number;
+export type TerminalShellsInfo = {
+  ok: boolean;
+  shells: TerminalShell[];
+  defaultShellId: string | null;
+  defaultCwd: string;
+  /** True when the Claude Code CLI is on PATH — enables the AI hint in the Terminal page. */
+  claude: boolean;
 };
 
-export type LicenseState = {
-  status: LicenseStatus;
-  /** Effective tier after expiry/clock checks. */
-  tier: LicenseTier;
-  /** Tier the key itself claims (null when no key). */
-  keyTier: LicenseTier | null;
-  name: string;
-  issued: string;
-  exp: string | null;
-  licensed: boolean;
-  machineId: string;
-  capabilities: LicenseCapabilities;
+export type TerminalSessionInfo = {
+  id: string;
+  shellId: string;
+  title: string;
+  cwd: string;
+  cols: number;
+  rows: number;
+  exited: boolean;
+  exitCode: number | null;
 };
 
-export type LicenseActivateResult = { ok: true; state: LicenseState } | { ok: false; reason: string };
+export type TerminalCreateResult = { ok: true; session: TerminalSessionInfo } | { ok: false; error: string };
 
 declare global {
   interface Window {
@@ -602,12 +796,19 @@ declare global {
           verifyUpstream?: boolean;
           bodyCap?: number;
           decryptHosts?: string[];
+          lan?: boolean;
         }) => Promise<BeaconState>;
         stop: () => Promise<BeaconState>;
         status: () => Promise<BeaconState>;
         list: (sinceSeq?: number) => Promise<BeaconList>;
         detail: (id: string) => Promise<BeaconDetail | null>;
         clear: () => Promise<{ ok: boolean }>;
+        replay: (request: {
+          method: string;
+          url: string;
+          headers?: Record<string, string>;
+          body?: string;
+        }) => Promise<{ ok: boolean; id?: string; status?: number; error?: string }>;
         setDecrypt: (on: boolean) => Promise<BeaconState>;
         setVerifyUpstream: (on: boolean) => Promise<BeaconState>;
         setBodyCap: (bytes: number) => Promise<BeaconState>;
@@ -617,7 +818,37 @@ declare global {
         caRemove: () => Promise<BeaconCaResult>;
         caExport: () => Promise<BeaconCaResult>;
         exportHar: () => Promise<{ ok: boolean; error?: string; canceled?: boolean; path?: string; count?: number }>;
-        onExpired: (callback: () => void) => () => void;
+        saveSession: (redact: boolean) => Promise<{ ok: boolean; error?: string; canceled?: boolean; path?: string; count?: number; redacted?: boolean }>;
+        openSession: () => Promise<{ ok: boolean; error?: string; canceled?: boolean; session?: BeaconSession }>;
+        loadSession: (session: BeaconSession) => Promise<{ ok: boolean; error?: string; count?: number }>;
+        setBreakpoints: (on: boolean) => Promise<BeaconState>;
+        setBreakpointRules: (rules: BeaconBreakpointRule[]) => Promise<BeaconState>;
+        resolveBreakpoint: (id: string, decision: BeaconBreakpointDecision) => Promise<{ ok: boolean; error?: string }>;
+        pendingBreakpoints: () => Promise<BeaconBreakpointEvent[]>;
+        setChaos: (on: boolean) => Promise<BeaconState>;
+        setChaosRules: (rules: ChaosRule[]) => Promise<BeaconState>;
+        onBreakpoint: (callback: (event: BeaconBreakpointEvent) => void) => () => void;
+      };
+      surge: {
+        start: (config: SurgeRunConfig) => Promise<SurgeStartResult>;
+        stop: () => Promise<{ ok: boolean; error?: string }>;
+        status: () => Promise<SurgeSnapshot | null>;
+        history: (limit?: number) => Promise<SurgeRunSummary[]>;
+        clearHistory: () => Promise<{ ok: boolean }>;
+        caps: () => Promise<{ maxVUs: number; maxDurationSec: number }>;
+        /** Writes an already-rendered report to a user-chosen path; `format` only picks the dialog's file filter. */
+        exportReport: (payload: {
+          fileName: string;
+          content: string;
+          format: SurgeReportFormat;
+        }) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
+        /** Reads a `.otc` file's raw text — parsing lives in src/lib/surge-report.ts, not the main process. */
+        pickReport: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; fileName?: string; content?: string; error?: string }>;
+        importRuns: (payload: {
+          runs: SurgeRunSummary[];
+          source?: string;
+        }) => Promise<{ ok: boolean; added?: number; skipped?: number; runs?: SurgeRunSummary[]; error?: string }>;
+        onProgress: (callback: (snapshot: SurgeSnapshot) => void) => () => void;
       };
       pulsar: {
         append: (pulsarId: string, run: PulsarRun) => Promise<{ ok: boolean; error?: string }>;
@@ -650,6 +881,11 @@ declare global {
           format: "html" | "json",
           content: string
         ) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
+        saveResponseFile: (payload: {
+          fileName: string;
+          content: string;
+          encoding: "utf8" | "base64";
+        }) => Promise<{ ok: boolean; path?: string; error?: string; canceled?: boolean }>;
         pickDataFile: () => Promise<{ ok: boolean; canceled?: boolean; path?: string; fileName?: string; content?: string; error?: string }>;
         readDataFile: (file: string) => Promise<{ ok: boolean; content?: string; error?: string }>;
       };
@@ -681,15 +917,26 @@ declare global {
         openWorkspaceFolder: () => Promise<void>;
         pickFile: (title?: string) => Promise<string | null>;
         logo: () => Promise<string>;
+        /** Restore keyboard/mouse focus to the window after a window.confirm()/alert() dialog
+         *  closes — Electron doesn't always hand it back on its own. Use src/lib/confirm.ts's
+         *  confirmDialog() instead of calling window.confirm() directly so this always happens. */
+        refocus: () => Promise<{ ok: boolean }>;
       };
       perf: {
         metrics: () => Promise<PerfSnapshot>;
         ping: (target: string) => Promise<PingResult>;
       };
-      license: {
-        state: () => Promise<LicenseState>;
-        activate: (key: string) => Promise<LicenseActivateResult>;
-        deactivate: () => Promise<LicenseState>;
+      terminal: {
+        shells: () => Promise<TerminalShellsInfo>;
+        create: (options?: { shellId?: string; cwd?: string; cols?: number; rows?: number }) => Promise<TerminalCreateResult>;
+        /** Fire-and-forget keystroke path (ipcRenderer.send, not invoke). */
+        input: (id: string, data: string) => void;
+        resize: (id: string, cols: number, rows: number) => Promise<{ ok: boolean }>;
+        kill: (id: string) => Promise<{ ok: boolean }>;
+        buffer: (id: string) => Promise<{ ok: boolean; data?: string; session?: TerminalSessionInfo; error?: string }>;
+        list: () => Promise<{ ok: boolean; sessions: TerminalSessionInfo[] }>;
+        onData: (callback: (payload: { id: string; data: string }) => void) => () => void;
+        onExit: (callback: (payload: { id: string; exitCode: number | null }) => void) => () => void;
       };
       updates: {
         check: () => Promise<UpdateCheckResult>;

@@ -27,6 +27,7 @@ import { buildStatusPage } from "../lib/status-page";
 import type { PulsarRuntime } from "../lib/usePulsar";
 import { useResizable } from "../lib/useResizable";
 import { TimeChart } from "./TimeChart";
+import { confirmDialog } from "../lib/confirm";
 
 type Props = {
   workspace: Workspace;
@@ -125,7 +126,7 @@ export function PulsarPage({ workspace, runtime, focus, onSave, notify }: Props)
 
   // Always confirm before deleting — run history for this monitor is cleared too.
   function confirmRemove(pulsar: Pulsar) {
-    if (window.confirm(`Delete the Pulsar "${pulsar.name}"? Its run history will be cleared. This cannot be undone.`)) {
+    if (confirmDialog(`Delete the Pulsar "${pulsar.name}"? Its run history will be cleared. This cannot be undone.`)) {
       remove(pulsar);
       notify("Pulsar deleted.");
     }

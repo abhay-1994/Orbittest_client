@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Loader2, MoreHorizontal, Save, Send, Settings, Square, X } from "lucide-react";
-import type { ApiRequest, AppInfo, Collection, GhostRoute, GhostState, GitConfig, HistoryItem, Workspace, WorkspaceInfo, WorkspaceSwitchResult } from "./vite-env";
+import { ChevronDown, Download, Loader2, MoreHorizontal, PlaneTakeoff, Save, Send, Settings, Square, X } from "lucide-react";
+import type { ApiRequest, AppInfo, Collection, GhostLatencyMode, GhostRoute, GhostState, GitConfig, HistoryItem, Workspace, WorkspaceInfo, WorkspaceSwitchResult } from "./vite-env";
 import { ActivityBar, type ActivityItemId } from "./components/ActivityBar";
 import { TitleBar } from "./components/TitleBar";
 import { Sidebar } from "./components/Sidebar";
@@ -21,7 +21,9 @@ import { DriftReportModal } from "./components/DriftReportModal";
 import { GitPage } from "./components/GitPage";
 import { BeaconPage } from "./components/BeaconPage";
 import { PulsarPage } from "./components/PulsarPage";
+import { SurgePage } from "./components/SurgePage";
 import { PerformancePage } from "./components/PerformancePage";
+import { TerminalDrawer } from "./components/TerminalDrawer";
 import { usePulsar } from "./lib/usePulsar";
 import { UpdateModal } from "./components/UpdateModal";
 import { useUpdates } from "./lib/useUpdates";
@@ -29,15 +31,21 @@ import type { BeaconDetail, Pulsar } from "./vite-env";
 import { CurlImportModal } from "./components/CurlImportModal";
 import { ImportCollectionModal, type ImportMode } from "./components/ImportCollectionModal";
 import { freshRequest, id, methodClass } from "./lib/model";
+import { saveResponseToFile } from "./lib/download";
 import { resolveRequest } from "./lib/codegen";
-import { emptyWrites, flattenWrites, overlayEnvironment, runPreRequestScript, runTestScript, type ScopedWrites, type TestResult } from "./lib/tests";
+import { analyzePreflight } from "./lib/preflight";
+import { PreflightPanel } from "./components/PreflightPanel";
+import { emptyWrites, flattenWrites, overlayEnvironment, runPreRequestScript, runTestScript, secretKeysFor, type PersistScope, type ScopedWrites, type TestResult } from "./lib/tests";
 import { effectiveEnvironment, upsertVariables } from "./lib/variables";
+import { auditUnflaggedSecrets, formatSecretAudit, type SecretAuditScope } from "./lib/variable-audit";
+import { confirmDialog } from "./lib/confirm";
+import { moveRequest, type MoveTarget } from "./lib/move-request";
 import { collectVariables } from "./lib/variable-scan";
-import { VariableField } from "./components/VariableField";
+import { templatizeCapture } from "./lib/templatize";
+import { VariableField, type QuickVariableScope, type QuickVariableTarget } from "./components/VariableField";
 import { useResizable } from "./lib/useResizable";
 import { useToast } from "./lib/useToast";
 import { useAppSettings } from "./lib/useAppSettings";
-import { useLicense } from "./lib/useLicense";
 import { useConsole } from "./lib/console-log";
 import { ConsolePanel } from "./components/ConsolePanel";
 
@@ -72,7 +80,14 @@ export function App() {
   const [sendingRequestId, setSendingRequestId] = useState("");
   const [ghost, setGhost] = useState<GhostState>({ running: false, port: null });
   const [ghostBusy, setGhostBusy] = useState(false);
+  // How Ghost simulates response latency: "off" = instant, "real" = the recorded response time,
+  // "slow" = recorded time + 2s (to exercise loading/timeout states).
+  const [ghostLatency, setGhostLatency] = useState<GhostLatencyMode>("real");
+  // Extra Ghost routes promoted straight from Beacon captures (not derived from saved-request
+  // history). Kept here so they survive across Ghost restarts/latency changes.
+  const [capturedGhostRoutes, setCapturedGhostRoutes] = useState<GhostRoute[]>([]);
   const [beaconRunning, setBeaconRunning] = useState(false);
+  const [surgeRunning, setSurgeRunning] = useState(false);
   const [filter, setFilter] = useState("");
   const [activity, setActivity] = useState<ActivityItemId>("collections");
   const [insightsVisible, setInsightsVisible] = useState(true);
@@ -91,11 +106,22 @@ export function App() {
   const [showHistory, setShowHistory] = useState(false);
   const [showSendMenu, setShowSendMenu] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showPreflight, setShowPreflight] = useState(false);
   const { toast, notify } = useToast();
   const { settings, updateSettings } = useAppSettings();
-  const { license, activateLicense, deactivateLicense } = useLicense();
   const { entries: consoleEntries, pushLog, clearConsole } = useConsole();
   const [consoleOpen, setConsoleOpen] = useState(false);
+  // The integrated terminal opens as a bottom drawer, exactly like the Console. The two
+  // share the same spot above the status bar, so opening one closes the other.
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const toggleTerminal = useCallback(() => {
+    setTerminalOpen((value) => !value);
+    setConsoleOpen(false);
+  }, []);
+  const toggleConsole = useCallback(() => {
+    setConsoleOpen((value) => !value);
+    setTerminalOpen(false);
+  }, []);
   const { status: updateStatus, check: checkUpdate, install: installUpdate } = useUpdates();
   const manualCheck = useRef(false);
   // Tier-1 monitor scheduler — runs while the app is open, regardless of the active view.
@@ -272,6 +298,17 @@ export function App() {
     [workspace, activeCollectionId, selectedEnvironment, activeDraft?.preRequestScript, activeDraft?.testScript]
   );
 
+  // Preflight — exactly what Send is about to fire, plus any unresolved-variable / secret-in-URL findings.
+  const preflight = useMemo(
+    () => (activeDraft ? analyzePreflight(activeDraft, effectiveEnv, variables) : null),
+    [activeDraft, effectiveEnv, variables]
+  );
+  const preflightSeverity = preflight?.findings.some((f) => f.severity === "danger")
+    ? "danger"
+    : preflight?.findings.length
+      ? "warn"
+      : null;
+
   // ---------- workspace persistence ----------
 
   const persist = useCallback(
@@ -282,6 +319,46 @@ export function App() {
       return next;
     },
     [workspace]
+  );
+
+  // Right-click "Set as variable" — scope choices offered to the popup, and where each one writes.
+  const quickVariableScopes = useMemo(() => {
+    const scopes: QuickVariableTarget["scopes"] = [{ id: "global", label: "Global" }];
+    const collection = workspace?.collections.find((item) => item.id === activeCollectionId);
+    if (collection) scopes.push({ id: "collection", label: collection.name });
+    if (selectedEnvironment) scopes.push({ id: "environment", label: selectedEnvironment.name });
+    return scopes;
+  }, [workspace, activeCollectionId, selectedEnvironment]);
+
+  const setQuickVariable = useCallback(
+    (name: string, value: string, scope: QuickVariableScope) => {
+      if (!workspace) return;
+      if (scope === "environment" && selectedEnvironment) {
+        void persist({
+          environments: workspace.environments.map((item) =>
+            item.id === selectedEnvironment.id ? { ...item, variables: upsertVariables(item.variables, { [name]: value }) } : item
+          )
+        });
+        notify(`Saved {{${name}}} to "${selectedEnvironment.name}"`, "success");
+      } else if (scope === "collection" && activeCollectionId) {
+        const collection = workspace.collections.find((item) => item.id === activeCollectionId);
+        void persist({
+          collections: workspace.collections.map((item) =>
+            item.id === activeCollectionId ? { ...item, variables: upsertVariables(item.variables, { [name]: value }) } : item
+          )
+        });
+        notify(`Saved {{${name}}} to "${collection?.name || "collection"}"`, "success");
+      } else {
+        void persist({ globals: upsertVariables(workspace.globals, { [name]: value }) });
+        notify(`Saved {{${name}}} to Globals`, "success");
+      }
+    },
+    [workspace, selectedEnvironment, activeCollectionId, persist, notify]
+  );
+
+  const quickVariable = useMemo<QuickVariableTarget>(
+    () => ({ scopes: quickVariableScopes, onSet: setQuickVariable }),
+    [quickVariableScopes, setQuickVariable]
   );
 
   const patchDraft = useCallback(
@@ -344,6 +421,18 @@ export function App() {
     [activeRequestId]
   );
 
+  const closeOtherTabs = useCallback((requestId: string) => {
+    setOpenTabIds((prev) => (prev.includes(requestId) ? [requestId] : prev));
+    setActiveRequestId(requestId);
+    setDrafts((prev) => (prev[requestId] ? { [requestId]: prev[requestId] } : prev));
+  }, []);
+
+  const closeAllTabs = useCallback(() => {
+    setOpenTabIds([]);
+    setActiveRequestId("");
+    setDrafts({});
+  }, []);
+
   async function newRequest(collectionId?: string) {
     if (!workspace) return;
     const request = freshRequest();
@@ -374,7 +463,7 @@ export function App() {
 
   async function deleteRequest(collectionId: string, request: ApiRequest) {
     if (!workspace) return;
-    if (!window.confirm(`Delete request "${request.name}"?`)) return;
+    if (!confirmDialog(`Delete request "${request.name}"?`)) return;
     const collections = workspace.collections.map((collection) =>
       collection.id === collectionId ? { ...collection, requests: collection.requests.filter((item) => item.id !== request.id) } : collection
     );
@@ -384,11 +473,6 @@ export function App() {
 
   async function addCollection() {
     if (!workspace) return;
-    const cap = license.capabilities.maxCollections;
-    if (workspace.collections.length >= cap) {
-      notify(`The free tier is limited to ${cap} collections. Activate a full license in Settings → License to add more.`, "error");
-      return;
-    }
     await persist({ collections: [...workspace.collections, { id: id("col"), name: "New Collection", requests: [] }] });
   }
 
@@ -415,7 +499,7 @@ export function App() {
 
   async function deleteCollection(collection: Collection) {
     if (!workspace) return;
-    if (!window.confirm(`Delete collection "${collection.name}" and its ${collection.requests.length} request(s)?`)) return;
+    if (!confirmDialog(`Delete collection "${collection.name}" and its ${collection.requests.length} request(s)?`)) return;
     await persist({ collections: workspace.collections.filter((item) => item.id !== collection.id) });
     for (const request of collection.requests) closeTab(request.id);
   }
@@ -430,6 +514,20 @@ export function App() {
     };
     await persist({ collections: [...workspace.collections, copy] });
     notify("Collection duplicated", "success");
+  }
+
+  // Drag & drop from the sidebar: relocate a request to another collection and/or folder.
+  async function moveRequestTo(sourceCollectionId: string, requestId: string, target: MoveTarget) {
+    if (!workspace) return;
+    const result = moveRequest(workspace.collections, sourceCollectionId, requestId, target);
+    if (!result) return;
+    await persist({ collections: result.collections });
+    // An open draft carries its own copy of `folder` — sync it so a later Ctrl+S
+    // doesn't quietly move the request back where it came from.
+    setDrafts((prev) => (prev[requestId] ? { ...prev, [requestId]: { ...prev[requestId], folder: result.moved.folder || "" } } : prev));
+    const destination = workspace.collections.find((col) => col.id === target.collectionId)?.name || "collection";
+    const where = result.moved.folder ? `${destination} / ${result.moved.folder}` : destination;
+    notify(`Moved "${result.moved.name || "Untitled"}" to ${where}`, "success");
   }
 
   async function sortCollection(collectionId: string) {
@@ -481,7 +579,7 @@ export function App() {
 
   // ---------- sending ----------
 
-  const send = useCallback(async () => {
+  const send = useCallback(async (options?: { download?: boolean }) => {
     const draft = drafts[activeRequestId];
     if (!draft || sendingId) return;
     if (!draft.url.trim()) {
@@ -510,7 +608,9 @@ export function App() {
       }
       const refreshed = await window.orbit.workspace.load();
       // Persist non-local variable writes from both scripts to their scopes.
-      const merge = (scope: keyof ScopedWrites) => ({ ...pre.writes[scope], ...(postWrites?.[scope] || {}) });
+      const merge = (scope: PersistScope) => ({ ...pre.writes[scope], ...(postWrites?.[scope] || {}) });
+      // Keys either script marked { secret: true } — stored flagged so they stay redacted.
+      const marked = (scope: PersistScope) => secretKeysFor(scope, pre.writes, postWrites ?? undefined);
       const envWrites = merge("environment");
       const colWrites = merge("collection");
       const globalWrites = merge("global");
@@ -519,15 +619,15 @@ export function App() {
         setWorkspace(
           await window.orbit.workspace.save({
             ...refreshed,
-            globals: Object.keys(globalWrites).length ? upsertVariables(refreshed.globals, globalWrites) : refreshed.globals,
+            globals: Object.keys(globalWrites).length ? upsertVariables(refreshed.globals, globalWrites, marked("global")) : refreshed.globals,
             environments: refreshed.environments.map((env) =>
               env.id === refreshed.activeEnvironmentId && Object.keys(envWrites).length
-                ? { ...env, variables: upsertVariables(env.variables, envWrites) }
+                ? { ...env, variables: upsertVariables(env.variables, envWrites, marked("environment")) }
                 : env
             ),
             collections: refreshed.collections.map((col) =>
               col.id === activeCollectionId && Object.keys(colWrites).length
-                ? { ...col, variables: upsertVariables(col.variables, colWrites) }
+                ? { ...col, variables: upsertVariables(col.variables, colWrites, marked("collection")) }
                 : col
             )
           })
@@ -540,6 +640,16 @@ export function App() {
         notify(result.error, "error");
       } else if (result.item.schemaDiff.length) {
         notify(`Schema drift detected: ${result.item.schemaDiff.length} change(s)`, "info");
+      }
+      if (options?.download && result.item && !result.item.error) {
+        const saved = await saveResponseToFile(result.item);
+        if (saved.canceled) {
+          /* user backed out of the save dialog — nothing to report */
+        } else if (!saved.ok) {
+          notify(saved.error || "Could not save the response.", "error");
+        } else {
+          notify(`Saved to ${saved.path}`, "success");
+        }
       }
       // Always land on the Response tab after a send. Test pass/fail is shown via the Tests dot.
       setResponseTabs((prev) => ({ ...prev, [activeRequestId]: "response" }));
@@ -613,7 +723,9 @@ export function App() {
 
       // Variables captured mid-run flow into later requests/iterations (and persist at the end).
       const base = effectiveEnvironment(workspace, collectionId, selectedEnvironment);
-      const chain: Omit<ScopedWrites, "local"> = { environment: {}, collection: {}, global: {} };
+      const chain: Record<PersistScope, Record<string, string>> = { environment: {}, collection: {}, global: {} };
+      // Keys any script in the run marked { secret: true } — persisted flagged at the end.
+      const chainSecrets: Record<PersistScope, Set<string>> = { environment: new Set(), collection: new Set(), global: new Set() };
 
       let entryIndex = 0;
       let aborted = false;
@@ -643,6 +755,7 @@ export function App() {
             logScript("test", request.name, post.logs, iterNo);
             for (const scope of ["environment", "collection", "global"] as const) {
               Object.assign(chain[scope], pre.writes[scope], post.writes[scope]);
+              for (const key of secretKeysFor(scope, pre.writes, post.writes)) chainSecrets[scope].add(key);
             }
             const sent = resolveRequest(request, env); // exactly what went over the wire (vars/auth resolved)
             entry = {
@@ -699,14 +812,14 @@ export function App() {
         setWorkspace(
           await window.orbit.workspace.save({
             ...refreshed,
-            globals: Object.keys(chain.global).length ? upsertVariables(refreshed.globals, chain.global) : refreshed.globals,
+            globals: Object.keys(chain.global).length ? upsertVariables(refreshed.globals, chain.global, chainSecrets.global) : refreshed.globals,
             environments: refreshed.environments.map((env) =>
               env.id === refreshed.activeEnvironmentId && Object.keys(chain.environment).length
-                ? { ...env, variables: upsertVariables(env.variables, chain.environment) }
+                ? { ...env, variables: upsertVariables(env.variables, chain.environment, chainSecrets.environment) }
                 : env
             ),
             collections: refreshed.collections.map((col) =>
-              col.id === collectionId && Object.keys(chain.collection).length ? { ...col, variables: upsertVariables(col.variables, chain.collection) } : col
+              col.id === collectionId && Object.keys(chain.collection).length ? { ...col, variables: upsertVariables(col.variables, chain.collection, chainSecrets.collection) } : col
             )
           })
         );
@@ -759,6 +872,123 @@ export function App() {
 
   // ---------- ghost ----------
 
+  // Build the Ghost route table from the latest successful response of each saved request,
+  // applying the chosen latency mode. Shared by start (toggleGhost) and live latency changes.
+  function buildGhostRoutes(latency: GhostLatencyMode): GhostRoute[] {
+    if (!workspace) return [];
+    // A path segment that looks like an id (integer, UUID, or 24-char hex/ObjectId) is
+    // treated as dynamic, so /users/1 becomes the pattern /users/:id and also serves
+    // /users/2, /users/42, etc. when Ghost replays.
+    const isDynamicSeg = (seg: string) =>
+      /^\d+$/.test(seg) ||
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(seg) ||
+      /^[0-9a-fA-F]{24}$/.test(seg);
+    const toPattern = (pathname: string): string | null => {
+      let n = 0;
+      const out = pathname
+        .split("/")
+        .map((seg) => {
+          if (seg && isDynamicSeg(seg)) {
+            n += 1;
+            return n === 1 ? ":id" : `:id${n}`;
+          }
+          return seg;
+        })
+        .join("/");
+      return n ? out : null;
+    };
+    // Map the recorded response time onto the chosen mode (server clamps to 0–60s).
+    const delayFor = (recordedMs: number): number => {
+      if (latency === "off") return 0;
+      const base = Math.max(0, Math.round(recordedMs || 0));
+      return latency === "slow" ? base + 2000 : base;
+    };
+    const routes: GhostRoute[] = [];
+    const seen = new Set<string>();
+    for (const collection of workspace.collections) {
+      for (const request of collection.requests) {
+        const latest = workspace.history.find((item) => item.requestId === request.id && !item.error);
+        if (!latest) continue;
+        let pathName: string;
+        try {
+          pathName = new URL(latest.url).pathname || "/";
+        } catch {
+          continue;
+        }
+        const pattern = toPattern(pathName);
+        // Dedup by pattern when one exists so /users/1 and /users/2 collapse to a single
+        // /users/:id route; otherwise dedup by the literal path.
+        const key = `${request.method} ${pattern || pathName}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        routes.push({ method: request.method, path: pathName, status: latest.status, delayMs: delayFor(latest.durationMs), body: latest.body, ...(pattern ? { pattern } : {}) });
+      }
+    }
+    return routes;
+  }
+
+  // Saved-request-derived routes plus any promoted straight from a Beacon capture. Captured routes
+  // win on a method+path collision (they're the more explicit, user-chosen mock).
+  function allGhostRoutes(latency: GhostLatencyMode): GhostRoute[] {
+    const derived = buildGhostRoutes(latency);
+    const overridden = new Set(capturedGhostRoutes.map((r) => `${r.method} ${r.pattern || r.path}`));
+    return [...derived.filter((r) => !overridden.has(`${r.method} ${r.pattern || r.path}`)), ...capturedGhostRoutes];
+  }
+
+  // Promote a Beacon-captured exchange into a live Ghost mock route, starting Ghost if needed.
+  async function mockCaptureWithGhost(detail: BeaconDetail) {
+    if (detail.tunnel) {
+      notify("Encrypted tunnels can't be mocked — decrypt the host first.", "error");
+      return;
+    }
+    let pathName: string;
+    try {
+      pathName = new URL(detail.url).pathname || "/";
+    } catch {
+      notify("That capture has no usable path to mock.", "error");
+      return;
+    }
+    const route: GhostRoute = {
+      method: detail.method,
+      path: pathName,
+      status: detail.status || 200,
+      delayMs: 0,
+      body: detail.resBody || ""
+    };
+    const next = [...capturedGhostRoutes.filter((r) => !(r.method === route.method && r.path === route.path)), route];
+    setCapturedGhostRoutes(next);
+    setGhostBusy(true);
+    try {
+      const derived = buildGhostRoutes(ghostLatency);
+      const overridden = new Set(next.map((r) => `${r.method} ${r.pattern || r.path}`));
+      const merged = [...derived.filter((r) => !overridden.has(`${r.method} ${r.pattern || r.path}`)), ...next];
+      const state = await window.orbit.ghost.start(merged);
+      if (state.error) notify(state.error, "error");
+      else {
+        setGhost(state);
+        notify(`Mocking ${detail.method} ${pathName} with Ghost on port ${state.port}.`, "success");
+      }
+    } finally {
+      setGhostBusy(false);
+    }
+  }
+
+  // Change the latency mode; if Ghost is already live, restart it so the new delays take effect.
+  async function changeGhostLatency(latency: GhostLatencyMode) {
+    setGhostLatency(latency);
+    if (!ghost.running || ghostBusy) return;
+    setGhostBusy(true);
+    try {
+      const state = await window.orbit.ghost.start(allGhostRoutes(latency));
+      if (state.error) notify(state.error, "error");
+      else setGhost(state);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Ghost server failed", "error");
+    } finally {
+      setGhostBusy(false);
+    }
+  }
+
   async function toggleGhost() {
     if (ghostBusy) return;
     setGhostBusy(true);
@@ -768,29 +998,8 @@ export function App() {
         notify("Ghost server stopped");
         return;
       }
-      if (!license.capabilities.ghost) {
-        notify("The Ghost mock server requires a full license. Activate one in Settings → License.", "error");
-        return;
-      }
       if (!workspace) return;
-      const routes: GhostRoute[] = [];
-      const seen = new Set<string>();
-      for (const collection of workspace.collections) {
-        for (const request of collection.requests) {
-          const latest = workspace.history.find((item) => item.requestId === request.id && !item.error);
-          if (!latest) continue;
-          let pathName = "/";
-          try {
-            pathName = new URL(latest.url).pathname || "/";
-          } catch {
-            continue;
-          }
-          const key = `${request.method} ${pathName}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          routes.push({ method: request.method, path: pathName, status: latest.status, delayMs: 0, body: latest.body });
-        }
-      }
+      const routes = allGhostRoutes(ghostLatency);
       if (!routes.length) {
         notify("Send at least one request first — Ghost replays recorded responses.", "error");
         return;
@@ -801,7 +1010,9 @@ export function App() {
         return;
       }
       setGhost(state);
-      notify(`Ghost server live on port ${state.port}`, "success");
+      if (state.preferredPortBusy)
+        notify(`Ghost server live on port ${state.port} — its usual port ${state.preferredPort} is in use by another app.`, "success");
+      else notify(`Ghost server live on port ${state.port}`, "success");
     } catch (error) {
       notify(error instanceof Error ? error.message : "Ghost server failed", "error");
     } finally {
@@ -847,13 +1058,23 @@ export function App() {
     notify(`Imported ${count} collection${count === 1 ? "" : "s"}.`, "success");
   }
 
+  // Exports redact variables flagged secret — but a secret-looking value that was never
+  // flagged would leave in clear text. Surface those for a deliberate go/no-go first.
+  function confirmSecretAudit(action: string, scope?: SecretAuditScope): boolean {
+    if (!workspace) return true;
+    const hits = auditUnflaggedSecrets(workspace, scope);
+    return !hits.length || confirmDialog(formatSecretAudit(action, hits));
+  }
+
   async function exportWorkspaceFile() {
+    if (!confirmSecretAudit("this export")) return;
     const result = await window.orbit.io.exportWorkspace();
     if (result.ok) notify(`Exported to ${result.path}`, "success");
     else if (result.error) notify(result.error, "error");
   }
 
   async function exportWorkspaceGit() {
+    if (!confirmSecretAudit("this export")) return;
     const result = await window.orbit.io.exportGit();
     if (result.canceled) return;
     if (result.ok) notify(`Git-friendly export written to ${result.path}`, "success");
@@ -861,6 +1082,7 @@ export function App() {
   }
 
   async function exportCollection(collectionId: string) {
+    if (!confirmSecretAudit("this export", { collectionId })) return;
     const result = await window.orbit.io.exportCollection(collectionId);
     if (result.canceled) return;
     if (result.ok) notify(`Collection exported to ${result.path}`, "success");
@@ -874,32 +1096,54 @@ export function App() {
   }
 
   // Turn a Beacon-captured exchange into a draft request and open it in the editor.
-  async function replayCapture(detail: BeaconDetail) {
+  async function replayCapture(detail: BeaconDetail, opts?: { templatize?: boolean }) {
     if (!workspace) return;
+    const rawHeaders = Object.fromEntries(
+      Object.entries(detail.reqHeaders || {}).filter(
+        ([key]) => key.toLowerCase() !== "host" && key.toLowerCase() !== "content-length"
+      )
+    );
+    // Auto-templatize turns the concrete base URL / ids / tokens into {{variables}} and seeds them
+    // into the target collection, so the saved request is reusable rather than hard-wired.
+    const t = opts?.templatize ? templatizeCapture({ url: detail.url, headers: rawHeaders, body: detail.reqBody }) : null;
+    const url = t ? t.url : detail.url;
+    const headerSource = t ? t.headers : rawHeaders;
     const request: ApiRequest = {
       ...freshRequest(),
       name: `${detail.method} ${detail.host}`,
       method: detail.method,
-      url: detail.url,
-      headers: Object.entries(detail.reqHeaders || {})
-        .filter(([key]) => key.toLowerCase() !== "host" && key.toLowerCase() !== "content-length")
-        .map(([key, value]) => ({ id: id("hdr"), key, value, enabled: true })),
+      url,
+      headers: Object.entries(headerSource).map(([key, value]) => ({ id: id("hdr"), key, value, enabled: true })),
       bodyType: detail.reqBody ? (detail.mime.includes("json") ? "json" : "text") : "none",
-      body: detail.reqBody || ""
+      body: (t ? t.body : detail.reqBody) || ""
     };
     const targetId = savedById.get(activeRequestId)?.collectionId || workspace.collections[0]?.id;
     let collections = workspace.collections;
+    const mergeVars = (existing: typeof request.headers | undefined) => {
+      const vars = existing ? [...existing] : [];
+      for (const v of t?.variables || []) {
+        if (!vars.some((row) => row.key === v.key)) vars.push({ id: id("var"), key: v.key, value: v.value, enabled: true, secret: v.secret });
+      }
+      return vars;
+    };
     if (targetId) {
       collections = collections.map((collection) =>
-        collection.id === targetId ? { ...collection, requests: [...collection.requests, request] } : collection
+        collection.id === targetId
+          ? { ...collection, requests: [...collection.requests, request], ...(t ? { variables: mergeVars(collection.variables) } : {}) }
+          : collection
       );
     } else {
-      collections = [{ id: id("col"), name: "Captured", requests: [request] }];
+      collections = [{ id: id("col"), name: "Captured", requests: [request], ...(t ? { variables: mergeVars(undefined) } : {}) }];
     }
     await persist({ collections });
     setActivity("collections");
     openRequest(targetId || collections[0].id, request);
-    notify("Captured request opened in the editor.", "success");
+    notify(
+      t && t.variables.length
+        ? `Captured request saved with ${t.variables.length} variable${t.variables.length === 1 ? "" : "s"}.`
+        : "Captured request opened in the editor.",
+      "success"
+    );
   }
 
   function saveGitConfig(config: GitConfig) {
@@ -911,7 +1155,7 @@ export function App() {
   }
 
   async function clearHistory() {
-    if (!window.confirm("Clear the entire flight recorder history?")) return;
+    if (!confirmDialog("Clear the entire flight recorder history?")) return;
     const next = await window.orbit.workspace.clearHistory();
     setWorkspace(next);
     setResponses({});
@@ -941,9 +1185,9 @@ export function App() {
   // ---------- activity bar ----------
 
   function onActivity(item: ActivityItemId) {
-    // Source Control, Beacon and Pulsar are full-page sections; everything else returns the
-    // center column to the request workspace.
-    if (item !== "source-control" && item !== "beacon" && item !== "pulsar" && item !== "performance")
+    // Source Control, Beacon, Pulsar, and Surge are full-page sections; everything else returns
+    // the center column to the request workspace.
+    if (item !== "source-control" && item !== "beacon" && item !== "pulsar" && item !== "surge" && item !== "performance")
       setActivity("collections");
     switch (item) {
       case "collections":
@@ -954,8 +1198,14 @@ export function App() {
       case "pulsar":
         setActivity("pulsar");
         break;
+      case "surge":
+        setActivity("surge");
+        break;
       case "performance":
         setActivity("performance");
+        break;
+      case "terminal":
+        toggleTerminal();
         break;
       case "environments":
         openVariables("environments");
@@ -991,6 +1241,16 @@ export function App() {
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const mod = event.ctrlKey || event.metaKey;
+      // Ctrl+` toggles the integrated terminal from anywhere (checked before the
+      // terminal-focus guard so it also works while typing in a shell).
+      if (event.ctrlKey && event.key === "`") {
+        event.preventDefault();
+        toggleTerminal();
+        return;
+      }
+      // While typing in the integrated terminal, keystrokes belong to the shell —
+      // don't hijack Ctrl+Enter/S/K/W from it.
+      if (event.target instanceof HTMLElement && event.target.closest(".term-page")) return;
       if (mod && event.key === "Enter") {
         event.preventDefault();
         void send();
@@ -1007,7 +1267,7 @@ export function App() {
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [send, saveDraft, activeRequestId, closeTab]);
+  }, [send, saveDraft, activeRequestId, closeTab, toggleTerminal]);
 
   // ---------- render ----------
 
@@ -1021,7 +1281,12 @@ export function App() {
   }
 
   return (
-    <div className="app-frame" onClick={() => (showSendMenu && setShowSendMenu(false)) || (showMoreMenu && setShowMoreMenu(false))}>
+    <div
+      className="app-frame"
+      onClick={() =>
+        (showSendMenu && setShowSendMenu(false)) || (showMoreMenu && setShowMoreMenu(false)) || (showPreflight && setShowPreflight(false))
+      }
+    >
       <TitleBar
         workspaceFile={wsInfo.file || workspace.workspaceFile || workspace.workspacePath}
         defaultFile={wsInfo.defaultFile}
@@ -1050,15 +1315,17 @@ export function App() {
           } as React.CSSProperties
         }
       >
-        <ActivityBar active={activity} ghostRunning={ghost.running} beaconRunning={beaconRunning} onSelect={onActivity} />
+        <ActivityBar active={activity} ghostRunning={ghost.running} beaconRunning={beaconRunning} surgeRunning={surgeRunning} onSelect={onActivity} />
 
-        {activity !== "source-control" && activity !== "beacon" && activity !== "pulsar" && activity !== "performance" && (
+        {activity !== "source-control" && activity !== "beacon" && activity !== "pulsar" && activity !== "surge" && activity !== "performance" && (
         <Sidebar
           workspace={workspace}
           selectedRequestId={activeRequestId}
           filter={filter}
           ghost={ghost}
           ghostBusy={ghostBusy}
+          ghostLatency={ghostLatency}
+          onSetGhostLatency={(mode) => void changeGhostLatency(mode)}
           onFilter={setFilter}
           onSelectRequest={openRequest}
           onAddRequest={(collectionId) => void newRequest(collectionId)}
@@ -1073,13 +1340,14 @@ export function App() {
           onRenameRequest={(collectionId, requestId, name) => void renameRequest(collectionId, requestId, name)}
           onDuplicateRequest={(collectionId, request) => void duplicateRequest(collectionId, request)}
           onDeleteRequest={(collectionId, request) => void deleteRequest(collectionId, request)}
+          onMoveRequest={(sourceCollectionId, requestId, target) => void moveRequestTo(sourceCollectionId, requestId, target)}
           onRunCollection={(collectionId, folder) => openRunSetup(collectionId, folder)}
           onToggleGhost={() => void toggleGhost()}
           onOpenGhostDashboard={() => void window.orbit.ghost.openDashboard()}
         />
         )}
 
-        {activity !== "source-control" && activity !== "beacon" && activity !== "pulsar" && activity !== "performance" && (
+        {activity !== "source-control" && activity !== "beacon" && activity !== "pulsar" && activity !== "surge" && activity !== "performance" && (
           <div className="splitter splitter-x" onPointerDown={dragSidebar} title="Drag to resize sidebar" />
         )}
 
@@ -1087,14 +1355,35 @@ export function App() {
           <GitPage workspace={workspace} onSaveConfig={saveGitConfig} notify={notify} />
         ) : activity === "beacon" ? (
           <BeaconPage
-            license={license}
             onReplay={(detail) => void replayCapture(detail)}
+            onSaveRequest={(detail, templatize) => void replayCapture(detail, { templatize })}
+            onMockWithGhost={(detail) => void mockCaptureWithGhost(detail)}
             onRunningChange={setBeaconRunning}
-            onUpgrade={() => setShowSettings(true)}
             notify={notify}
           />
         ) : activity === "pulsar" ? (
           workspace && <PulsarPage workspace={workspace} runtime={pulsarRuntime} focus={pulsarFocus} onSave={savePulsars} notify={notify} />
+        ) : activity === "surge" ? (
+          workspace && (
+            <SurgePage
+              workspace={workspace}
+              onRunningChange={setSurgeRunning}
+              onEditRequest={(requestId) => {
+                // A load-test result is usually the moment you want to change the request (fix the
+                // auth a wall of 401s came from, trim a body, point at another host) — jump straight
+                // into the normal editor instead of hunting for it in the sidebar. The Surge run
+                // itself lives in the main process, so leaving this view never disturbs it.
+                const saved = savedById.get(requestId);
+                if (!saved) {
+                  notify("That request isn't in this workspace any more.", "error");
+                  return;
+                }
+                setActivity("collections");
+                openRequest(saved.collectionId, saved.request);
+              }}
+              notify={notify}
+            />
+          )
         ) : activity === "performance" ? (
           <PerformancePage />
         ) : (
@@ -1105,6 +1394,8 @@ export function App() {
             activeId={activeRequestId}
             onSelect={(requestId) => setActiveRequestId(requestId)}
             onClose={closeTab}
+            onCloseOthers={closeOtherTabs}
+            onCloseAll={closeAllTabs}
             onNew={() => void newRequest()}
           />
 
@@ -1128,7 +1419,32 @@ export function App() {
                   onChange={(url) => patchDraft(activeRequestId, { ...activeDraft, url })}
                   variables={variables}
                   placeholder="https://api.example.com/path or {{baseUrl}}/path"
+                  quickVariable={quickVariable}
                 />
+                <div className="preflight-wrap">
+                  <button
+                    className="icon-btn frame preflight-trigger"
+                    title="Preflight — preview exactly what will be sent"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setShowPreflight((value) => !value);
+                      setShowSendMenu(false);
+                      setShowMoreMenu(false);
+                    }}
+                  >
+                    <PlaneTakeoff size={15} />
+                    {preflightSeverity && <span className={`preflight-dot ${preflightSeverity === "warn" ? "warn" : ""}`} />}
+                  </button>
+                  {showPreflight && preflight && (
+                    <div className="preflight-popover" onClick={(event) => event.stopPropagation()}>
+                      <div className="preflight-popover-title">
+                        <PlaneTakeoff size={14} />
+                        Preflight — what's about to be sent
+                      </div>
+                      <PreflightPanel result={preflight} />
+                    </div>
+                  )}
+                </div>
                 <div className="send-split">
                   {sendingId ? (
                     <button className="send-btn cancel" onClick={cancelSend}>
@@ -1169,6 +1485,17 @@ export function App() {
                         }}
                       >
                         Save &amp; Send
+                      </button>
+                      <div className="menu-sep" />
+                      <button
+                        onClick={() => {
+                          setShowSendMenu(false);
+                          void send({ download: true });
+                        }}
+                        title="Send this request, then save the response body to a file you choose"
+                      >
+                        <Download size={13} />
+                        Send and Download
                       </button>
                     </div>
                   )}
@@ -1229,6 +1556,7 @@ export function App() {
                 onChange={(next) => patchDraft(activeRequestId, next)}
                 variables={variables}
                 environment={effectiveEnv}
+                quickVariable={quickVariable}
               />
 
               <div className="splitter splitter-y" onPointerDown={dragEditor} title="Drag to resize the request editor" />
@@ -1237,6 +1565,7 @@ export function App() {
                 response={activeResponse}
                 draft={activeDraft}
                 environment={effectiveEnv}
+                variables={variables}
                 sending={Boolean(sendingId) && sendingRequestId === activeRequestId}
                 activeTab={activeResponseTab}
                 onTab={(tab) => setResponseTabs((prev) => ({ ...prev, [activeRequestId]: tab }))}
@@ -1274,7 +1603,9 @@ export function App() {
             sending={Boolean(sendingId)}
             consoleOpen={consoleOpen}
             consoleCount={consoleEntries.length}
-            onToggleConsole={() => setConsoleOpen((v) => !v)}
+            onToggleConsole={toggleConsole}
+            terminalOpen={terminalOpen}
+            onToggleTerminal={toggleTerminal}
             onCancel={cancelSend}
             onSend={() => void send()}
             onSave={() => void saveDraft()}
@@ -1343,9 +1674,6 @@ export function App() {
         <SettingsModal
           settings={settings}
           appInfo={appInfo}
-          license={license}
-          onActivateLicense={activateLicense}
-          onDeactivateLicense={deactivateLicense}
           onUpdate={updateSettings}
           onClose={() => setShowSettings(false)}
           onExportWorkspace={() => void exportWorkspaceFile()}
@@ -1380,7 +1708,6 @@ export function App() {
       {runner && (
         <RunnerModal
           state={runner}
-          canReport={license.capabilities.report}
           onClose={() => setRunner(null)}
           onRerun={() => lastRun.current && runCollection(lastRun.current.collectionId, lastRun.current.folder, lastRun.current.options)}
           onOpenRequest={(requestId) => {
@@ -1441,6 +1768,7 @@ export function App() {
         onInstall={() => void installUpdate()}
       />
       {consoleOpen && <ConsolePanel entries={consoleEntries} onClear={clearConsole} onClose={() => setConsoleOpen(false)} />}
+      {terminalOpen && <TerminalDrawer notify={notify} onClose={() => setTerminalOpen(false)} />}
       {toast && <div className={`toast ${toast.kind}`}>{toast.message}</div>}
       {sendingId && (
         <div className="sending-pill">

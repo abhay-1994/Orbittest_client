@@ -11,7 +11,7 @@
  *      shipped in the app, so one leaked key can never compromise other users — there is no
  *      shared secret to leak.
  *   2. ENCRYPTED AT REST. The CA private key is stored via Electron safeStorage (DPAPI on
- *      Windows), exactly like the license/PAT/OAuth secrets — never a plaintext .pem on disk.
+ *      Windows), exactly like the Git PAT and OAuth secrets — never a plaintext .pem on disk.
  *      The renderer never receives the private key; it only ever sees the public cert.
  *   3. UPSTREAM STILL VERIFIED. This module only mints certs. The proxy that uses them
  *      (beacon.cjs) keeps rejectUnauthorized=true on the real upstream connection, so the user's
@@ -40,7 +40,7 @@ function configure(deps) {
   safeStorage = (deps && deps.safeStorage) || null;
 }
 
-// ---------- encrypted store (mirrors git.cjs / license.cjs) ----------
+// ---------- encrypted store (mirrors git.cjs / oauth.cjs) ----------
 
 function canEncrypt() {
   try {
@@ -52,7 +52,7 @@ function canEncrypt() {
 
 // Persist the CA bundle ONLY when OS-level encryption is available. This record contains the
 // root CA private key — the single most dangerous object in the app — so we never write it as
-// plaintext base64 (unlike the license/PAT stores, which protect lower-value secrets). On a
+// plaintext base64 (unlike the PAT/OAuth stores, which protect lower-value secrets). On a
 // platform without safeStorage the CA simply lives in memory for the session and is regenerated
 // next launch; that is a deliberate trade-off — a degraded-but-safe experience over a plaintext
 // root key on disk.

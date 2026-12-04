@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, dialog, screen, nativeImage, safeStorage, Notification } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, dialog, screen, nativeImage, safeStorage, Notification, Menu } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const crypto = require("node:crypto");
@@ -12,21 +12,15 @@ const { startGhostServer, stopGhostServer, getGhostState } = require("./lib/ghos
 const beacon = require("./lib/beacon.cjs");
 const beaconCa = require("./lib/beacon-ca.cjs");
 const pulsarStore = require("./lib/pulsar.cjs");
+const surge = require("./lib/surge.cjs");
 const systemProxy = require("./lib/system-proxy.cjs");
 const { looksLikeWorkspace, migrateRequest, migrateWorkspace, createStarterWorkspace } = require("./lib/workspace-schema.cjs");
 const { importPostmanCollection, environmentFromPostman, collectionToV21, safeFileName, buildGitTree, redactSecretRows } = require("./lib/import-export.cjs");
 const git = require("./lib/git.cjs");
-const license = require("./lib/license.cjs");
 const oauth = require("./lib/oauth.cjs");
+const terminal = require("./lib/terminal.cjs");
 
 const isDev = process.env.ORBIT_DEV_SERVER === "1";
-
-// Licensing is only enforced once the engine is wired up at app start (see app.whenReady).
-// Leaving this false in non-app contexts (e.g. the backend smoke test) keeps those paths open.
-let licenseReady = false;
-function licenseAllows(capability) {
-  return !licenseReady || license.can(capability);
-}
 
 // Process-level safety net: record unexpected errors to a log instead of dying silently.
 // We deliberately keep the app alive — one bad async path shouldn't take down the window.
@@ -253,6 +247,13 @@ function createWindow(state) {
   mainWindow.on("maximize", persistWindowBounds);
   mainWindow.on("unmaximize", persistWindowBounds);
 
+  // On Windows, closing a native dialog, the OAuth child window, or a UAC prompt can return
+  // OS focus to the window without restoring the renderer's *keyboard* focus: the window looks
+  // focused and the mouse works, but keystrokes never reach the page until the app is
+  // refocused/restarted (electron/electron#20400). Re-assert it on every OS focus gain; the
+  // dialog wrappers below cover the cases where no focus event fires.
+  mainWindow.on("focus", () => mainWindow.webContents.focus());
+
   // Headless visual check: ORBIT_SCREENSHOT=<file.png> captures the window and exits.
   // ORBIT_AUTOPLAY=1 clicks Send first; ORBIT_CLICK=<selector> clicks any element (retries until it exists).
   if (process.env.ORBIT_SCREENSHOT) {
@@ -309,6 +310,30 @@ function createWindow(state) {
     openExternalSafely(navUrl);
   });
 
+  // Chromium/Electron shows no context menu anywhere by default. Build a minimal native one —
+  // Cut/Copy/Paste/Select All/Undo/Redo on editable fields, plain Copy on read-only selections
+  // (response bodies, logs) — that works for every input/textarea in the app with zero per-field
+  // wiring. Fields with their own richer menu (see VariableField.tsx: Encode/Decode, Set as
+  // variable) call preventDefault() on the DOM contextmenu event, which suppresses this one so
+  // the two never show at the same time.
+  mainWindow.webContents.on("context-menu", (_event, params) => {
+    const flags = params.editFlags;
+    if (params.isEditable) {
+      Menu.buildFromTemplate([
+        { role: "undo", enabled: flags.canUndo },
+        { role: "redo", enabled: flags.canRedo },
+        { type: "separator" },
+        { role: "cut", enabled: flags.canCut },
+        { role: "copy", enabled: flags.canCopy },
+        { role: "paste", enabled: flags.canPaste },
+        { type: "separator" },
+        { role: "selectAll", enabled: flags.canSelectAll }
+      ]).popup({ window: mainWindow });
+    } else if (params.selectionText) {
+      Menu.buildFromTemplate([{ role: "copy" }]).popup({ window: mainWindow });
+    }
+  });
+
   // Restore the saved UI zoom once the page is ready (zoom factor resets on each load).
   mainWindow.webContents.on("did-finish-load", applyUiScale);
   // Ctrl/Cmd +/-/0 adjust the whole-UI zoom and persist it.
@@ -329,6 +354,41 @@ function createWindow(state) {
     mainWindow.loadURL("http://127.0.0.1:5173");
   } else {
     mainWindow.loadFile(path.join(__dirname, "..", "dist", "index.html"));
+  }
+}
+
+// ---------- native dialogs ----------
+
+// Hand keyboard focus back to the page (see the mainWindow "focus" handler in createWindow —
+// without this, text fields can stay keyboard-dead after a native dialog or child window closes).
+// Also re-enable the window: on Windows, showing a native dialog can leave the parent HWND
+// WS_DISABLED at the OS level, which Electron doesn't always reliably clear afterward — that
+// blocks mouse clicks specifically (keyboard input still routes through Chromium's own focus
+// tracking, independent of the native enabled flag) even after focus is restored. setEnabled(true)
+// on an already-enabled window is a harmless no-op, so this is safe to call unconditionally.
+function restoreRendererFocus() {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (!mainWindow.isEnabled()) mainWindow.setEnabled(true);
+    mainWindow.webContents.focus();
+  }
+}
+
+// Every native dialog must go through these wrappers, never dialog.show*Dialog directly:
+// a dialog doesn't blur the parent window, so the "focus" handler alone can't repair the
+// keyboard-focus drop it may cause.
+async function showOpenDialog(options) {
+  try {
+    return await dialog.showOpenDialog(mainWindow, options);
+  } finally {
+    restoreRendererFocus();
+  }
+}
+
+async function showSaveDialog(options) {
+  try {
+    return await dialog.showSaveDialog(mainWindow, options);
+  } finally {
+    restoreRendererFocus();
   }
 }
 
@@ -463,6 +523,14 @@ function friendlyNetworkError(error) {
   return cause?.message || error?.message || "Request failed.";
 }
 
+// UTF-8 decoding a binary buffer (PDF, image, zip, ...) silently corrupts bytes it can't represent
+// (replaced with U+FFFD). Round-tripping the decoded text back to bytes and comparing detects that
+// loss content-type-agnostically; only bodies that survive the round trip stay as utf8 text, the
+// rest are carried as base64 so downloads reproduce the exact bytes the server sent.
+function bufferRoundTripsAsUtf8(buffer) {
+  return Buffer.from(buffer.toString("utf8"), "utf8").equals(buffer);
+}
+
 async function recordHistory(item) {
   const workspace = await ensureWorkspace();
   const previous = workspace.history.find((entry) => entry.requestId === item.requestId && entry.schema && !entry.error);
@@ -564,14 +632,17 @@ async function sendRequest(sendId, request, environment) {
     const buffer = Buffer.from(await response.arrayBuffer());
     const maxBytes = Number(appSettings.maxResponseSizeMb) > 0 ? Number(appSettings.maxResponseSizeMb) * 1024 * 1024 : Infinity;
     const truncated = buffer.length > maxBytes;
-    const text = (truncated ? buffer.subarray(0, maxBytes) : buffer).toString("utf8");
+    const bodyBuffer = truncated ? buffer.subarray(0, maxBytes) : buffer;
+    const isUtf8Safe = bufferRoundTripsAsUtf8(bodyBuffer);
+    const bodyEncoding = isUtf8Safe ? "utf8" : "base64";
+    const text = bodyBuffer.toString(bodyEncoding);
     const durationMs = Date.now() - startedAt;
     const cookies =
       appSettings.disableCookies || typeof response.headers.getSetCookie !== "function" ? [] : response.headers.getSetCookie();
 
     // Response format detection: "auto" parses JSON-looking bodies; "json" always attempts a parse.
     const contentType = (response.headers.get("content-type") || "").toLowerCase();
-    const shouldParse = appSettings.responseFormat === "json" || contentType.includes("json") || /^\s*[[{]/.test(text);
+    const shouldParse = isUtf8Safe && (appSettings.responseFormat === "json" || contentType.includes("json") || /^\s*[[{]/.test(text));
     let parsedBody = text;
     if (shouldParse) {
       try {
@@ -600,9 +671,10 @@ async function sendRequest(sendId, request, environment) {
       cookies,
       body: parsedBody,
       rawBody: text,
+      bodyEncoding,
       truncated,
       schema: typeof parsedBody === "object" && parsedBody !== null ? inferSchema(parsedBody) : null,
-      secretFindings: scanSecrets({ headers, body: text }),
+      secretFindings: scanSecrets({ headers, body: isUtf8Safe ? text : "" }),
       createdAt: new Date().toISOString()
     };
     await recordHistory(item);
@@ -744,7 +816,7 @@ function mergeVariablesDoc(workspace, json) {
 }
 
 async function importCollectionFromFile() {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialog({
     title: "Import collection",
     filters: [{ name: "JSON", extensions: ["json"] }],
     properties: ["openFile"]
@@ -833,7 +905,7 @@ async function importCollectionFromGit(opts) {
 }
 
 async function exportWorkspaceToFile() {
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialog({
     title: "Export workspace",
     defaultPath: path.join(app.getPath("documents"), "orbittest_client-export.json"),
     filters: [{ name: "JSON", extensions: ["json"] }]
@@ -855,7 +927,7 @@ async function exportCollectionToFile(collectionId) {
   const workspace = await ensureWorkspace();
   const collection = (workspace.collections || []).find((item) => item.id === collectionId);
   if (!collection) return { ok: false, error: "Collection not found." };
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialog({
     title: "Export collection",
     defaultPath: path.join(app.getPath("documents"), `${safeFileName(collection.name)}.json`),
     filters: [{ name: "JSON", extensions: ["json"] }]
@@ -872,7 +944,7 @@ async function exportCollectionToFile(collectionId) {
 // Git-friendly export: a folder with one file per collection + shared env/globals,
 // stably ordered and history-free, so it diffs and merges cleanly under version control.
 async function exportWorkspaceGit() {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialog({
     title: "Choose a folder for the git-friendly export",
     defaultPath: app.getPath("documents"),
     properties: ["openDirectory", "createDirectory"]
@@ -902,7 +974,7 @@ ipcMain.handle("workspace:info", async () => {
 });
 
 ipcMain.handle("workspace:openFile", async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialog({
     title: "Open workspace",
     defaultPath: path.dirname(currentWorkspaceFile),
     filters: [{ name: "Orbittest_Client workspace", extensions: ["json"] }],
@@ -913,7 +985,7 @@ ipcMain.handle("workspace:openFile", async () => {
 });
 
 ipcMain.handle("workspace:create", async () => {
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialog({
     title: "Create new workspace",
     defaultPath: path.join(app.getPath("documents"), "orbittest_client-workspace.json"),
     filters: [{ name: "Orbittest_Client workspace", extensions: ["json"] }]
@@ -993,7 +1065,7 @@ async function runAuthorize(requestId, rawConfig, environment) {
 
       // Catch the redirect to our callback URL before the window tries to load it.
       const handle = (event, navUrl) => {
-        let candidate = null;
+        let candidate;
         try {
           const u = new URL(navUrl);
           candidate = u.origin + u.pathname;
@@ -1026,6 +1098,7 @@ async function runAuthorize(requestId, rawConfig, environment) {
     return { ok: false, error: error && error.message ? error.message : String(error) };
   } finally {
     if (authWindow && !authWindow.isDestroyed()) authWindow.close();
+    restoreRendererFocus();
   }
 }
 
@@ -1048,12 +1121,7 @@ ipcMain.handle("api:cancel", async (_, sendId) => {
   inflightSends.get(sendId)?.abort();
 });
 
-ipcMain.handle("ghost:start", async (_, routes) => {
-  if (!licenseAllows("ghost")) {
-    return { running: false, port: null, error: "The Ghost mock server requires a full license." };
-  }
-  return startGhostServer(routes);
-});
+ipcMain.handle("ghost:start", async (_, routes) => startGhostServer(routes));
 ipcMain.handle("ghost:stop", async () => stopGhostServer());
 ipcMain.handle("ghost:status", async () => getGhostState());
 ipcMain.handle("ghost:openDashboard", async () => {
@@ -1066,76 +1134,55 @@ ipcMain.handle("ghost:openDashboard", async () => {
 // We remember whether WE turned the system proxy on so stop()/quit only restores our own change.
 let beaconSystemProxyOn = false;
 
-// Free/limited tiers get time-boxed capture sessions; Pro is unlimited. The timer is enforced
-// here in the main process (authoritative) — the renderer can't extend it.
-let beaconSessionTimer = null;
-let beaconSessionEndsAt = 0; // epoch ms; 0 = no limit / not running
-let beaconExpired = false; // true once a session auto-ended, until the next start
-
-function beaconSessionMs() {
-  return Number(license.getState().capabilities.beaconSessionMs) || 0;
-}
-function beaconSessionInfo() {
-  return { sessionEndsAt: beaconSessionEndsAt, sessionMs: beaconSessionMs(), expired: beaconExpired };
-}
-function clearBeaconSessionTimer() {
-  if (beaconSessionTimer) clearTimeout(beaconSessionTimer);
-  beaconSessionTimer = null;
-  beaconSessionEndsAt = 0;
-}
-
-// Fired when a free session's clock runs out: stop capturing, restore the OS proxy, and WIPE the
-// captured records (the free tier doesn't get to keep them) — then tell the renderer.
-async function expireBeaconSession() {
-  clearBeaconSessionTimer();
-  if (beaconSystemProxyOn) {
-    await systemProxy.disable().catch(() => {});
-    beaconSystemProxyOn = false;
-  }
-  await beacon.stop();
-  beacon.clear();
-  beaconExpired = true;
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("beacon:expired");
-}
-
 ipcMain.handle("beacon:start", async (_, options) => {
   const state = await beacon.start(options);
-  if (!state.running) return { ...state, ...beaconSessionInfo() }; // port bind failed — don't touch the OS
+  if (!state.running) return state; // port bind failed — don't touch the OS
   let systemProxy_ = { ok: false, skipped: true };
   if (options?.useSystemProxy !== false) {
     systemProxy_ = await systemProxy.enable(state.port);
     beaconSystemProxyOn = systemProxy_.ok;
   }
-  // (Re)arm the session limit for this tier.
-  clearBeaconSessionTimer();
-  beaconExpired = false;
-  const limit = beaconSessionMs();
-  if (limit > 0) {
-    beaconSessionEndsAt = Date.now() + limit;
-    beaconSessionTimer = setTimeout(() => void expireBeaconSession(), limit);
-    beaconSessionTimer.unref?.(); // never keep the process alive just for this timer
-  }
-  return { ...state, systemProxy: systemProxy_, systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() };
+  return { ...state, systemProxy: systemProxy_, systemProxyOn: beaconSystemProxyOn };
 });
 
 ipcMain.handle("beacon:stop", async () => {
-  clearBeaconSessionTimer();
-  beaconExpired = false;
   if (beaconSystemProxyOn) {
     await systemProxy.disable();
     beaconSystemProxyOn = false;
   }
   const state = await beacon.stop();
-  return { ...state, systemProxyOn: false, ...beaconSessionInfo() };
+  return { ...state, systemProxyOn: false };
 });
 
-ipcMain.handle("beacon:status", async () => ({ ...beacon.getState(), systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() }));
-ipcMain.handle("beacon:list", async (_, sinceSeq) => ({ ...beacon.list(Number(sinceSeq) || 0), systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() }));
+ipcMain.handle("beacon:status", async () => ({ ...beacon.getState(), systemProxyOn: beaconSystemProxyOn }));
+ipcMain.handle("beacon:list", async (_, sinceSeq) => ({ ...beacon.list(Number(sinceSeq) || 0), systemProxyOn: beaconSystemProxyOn }));
 ipcMain.handle("beacon:detail", async (_, id) => beacon.detail(String(id || "")));
 ipcMain.handle("beacon:clear", async () => beacon.clear());
+// Edit & Resend: send a (possibly edited) request through Beacon and capture the result.
+ipcMain.handle("beacon:replay", async (_, request) => beacon.replay(request || {}));
+// Breakpoints: intercept & edit live traffic.
+ipcMain.handle("beacon:setBreakpoints", async (_, on) => withBeaconExtras(beacon.setBreakpointsEnabled(Boolean(on))));
+ipcMain.handle("beacon:setBreakpointRules", async (_, rules) => withBeaconExtras(beacon.setBreakpointRules(rules)));
+ipcMain.handle("beacon:resolveBreakpoint", async (_, id, decision) => beacon.resolveBreakpoint(String(id || ""), decision || {}));
+ipcMain.handle("beacon:pendingBreakpoints", async () => beacon.pendingList());
+// Chaos Mode: probabilistic fault injection into proxied traffic.
+ipcMain.handle("beacon:setChaos", async (_, on) => withBeaconExtras(beacon.setChaosEnabled(Boolean(on))));
+ipcMain.handle("beacon:setChaosRules", async (_, rules) => {
+  const nextState = withBeaconExtras(beacon.setChaosRules(rules));
+  // Persist rule DEFINITIONS only (per-machine config, same file as window bounds/recent
+  // workspaces) — the enabled flag is deliberately never persisted, see beacon.cjs.
+  const config = await readConfig();
+  config.beaconChaosRules = nextState.chaos.rules;
+  await writeConfig(config);
+  return nextState;
+});
+// Push paused-exchange events to the renderer so the breakpoint editor can open.
+beacon.setEmitter((channel, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+});
 // Live setters return the full UI-facing state (engine state + proxy/session info) so the
 // renderer can replace its state object without losing the countdown / system-proxy fields.
-const withBeaconExtras = (state) => ({ ...state, systemProxyOn: beaconSystemProxyOn, ...beaconSessionInfo() });
+const withBeaconExtras = (state) => ({ ...state, systemProxyOn: beaconSystemProxyOn });
 ipcMain.handle("beacon:setDecrypt", async (_, on) => withBeaconExtras(await beacon.setDecrypt(Boolean(on))));
 ipcMain.handle("beacon:setVerifyUpstream", async (_, on) => withBeaconExtras(beacon.setVerifyUpstream(Boolean(on))));
 ipcMain.handle("beacon:setBodyCap", async (_, bytes) => withBeaconExtras(beacon.setBodyCap(bytes)));
@@ -1151,7 +1198,7 @@ ipcMain.handle("beacon:exportHar", async () => {
   if (!har.log.entries.length) {
     return { ok: false, error: "No HTTP or decrypted-HTTPS traffic has been captured to export yet." };
   }
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialog({
     title: "Export captured traffic (HAR)",
     defaultPath: path.join(app.getPath("documents"), `beacon-capture-${Date.now()}.har`),
     filters: [{ name: "HTTP Archive", extensions: ["har", "json"] }]
@@ -1165,9 +1212,46 @@ ipcMain.handle("beacon:exportHar", async () => {
   }
 });
 
+// Session persistence: save the current capture (redacted by default), open/load a saved one.
+ipcMain.handle("beacon:saveSession", async (_, redact) => {
+  const session = beacon.exportSession(redact !== false);
+  if (!session.count) return { ok: false, error: "There is no captured traffic to save yet." };
+  const result = await showSaveDialog({
+    title: "Save Beacon session",
+    defaultPath: path.join(app.getPath("documents"), `beacon-session-${Date.now()}.json`),
+    filters: [{ name: "Beacon session", extensions: ["json"] }]
+  });
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.writeFile(result.filePath, JSON.stringify(session, null, 2), "utf8");
+    return { ok: true, path: result.filePath, count: session.count, redacted: session.redacted };
+  } catch (error) {
+    return { ok: false, error: `Could not save the session: ${error.message}` };
+  }
+});
+
+ipcMain.handle("beacon:openSession", async () => {
+  const result = await showOpenDialog({
+    title: "Open Beacon session",
+    properties: ["openFile"],
+    filters: [{ name: "Beacon session", extensions: ["json"] }]
+  });
+  if (result.canceled || !result.filePaths?.[0]) return { ok: false, canceled: true };
+  try {
+    const raw = await fs.readFile(result.filePaths[0], "utf8");
+    const session = JSON.parse(raw);
+    if (!session || !Array.isArray(session.entries)) return { ok: false, error: "Not a valid Beacon session file." };
+    return { ok: true, session };
+  } catch (error) {
+    return { ok: false, error: `Could not open the session: ${error.message}` };
+  }
+});
+
+ipcMain.handle("beacon:loadSession", async (_, session) => beacon.loadSession(session || {}));
+
 ipcMain.handle("beacon:caExport", async () => {
   if (!beaconCa.exists()) return { ok: false, error: "No Beacon certificate has been generated yet." };
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialog({
     title: "Export Beacon CA certificate",
     defaultPath: path.join(app.getPath("documents"), "orbittest-beacon-ca.crt"),
     filters: [{ name: "Certificate", extensions: ["crt", "pem"] }]
@@ -1179,6 +1263,138 @@ ipcMain.handle("beacon:caExport", async () => {
   } catch (error) {
     return { ok: false, error: `Could not export certificate: ${error.message}` };
   }
+});
+
+// ---------- Surge (local load/stress testing) ----------
+// The engine lives in ./lib/surge.cjs (one run at a time, app-wide). This handler resolves the
+// target request ONCE — URL/headers/auth/OAuth — before handing off; the engine itself re-resolves
+// the (already-flattened) template per fire but never touches OAuth or the workspace.
+function surgeCaps() {
+  return { ...surge.LIMITS };
+}
+
+ipcMain.handle("surge:start", async (_, config) => {
+  const workspace = await ensureWorkspace();
+  const collection = (workspace.collections || []).find((c) => c.id === config?.collectionId);
+  const request = collection?.requests?.find((r) => r.id === config?.requestId);
+  if (!request) return { ok: false, error: "Request not found. Save the request in a collection first." };
+  const environment = config?.environmentId
+    ? (workspace.environments || []).find((e) => e.id === config.environmentId) || null
+    : (workspace.environments || []).find((e) => e.id === workspace.activeEnvironmentId) || null;
+
+  let fireRequest = request;
+  let warning;
+  if (request.auth?.type === "oauth2") {
+    // Resolve the OAuth token ONCE, here, and flatten it into a plain apikey-style auth so
+    // electron/lib/surge.cjs's fire loop never needs to know OAuth exists — no per-VU refresh,
+    // no refresh storm, by construction rather than special-casing.
+    const cfg = request.auth.oauth2 || {};
+    const token = await oauth.ensureToken(request.id, cfg, (v) => resolveVariables(v, environment));
+    if (!token.ok) return { ok: false, error: `OAuth: ${token.error}` };
+    const prefix = (cfg.headerPrefix || token.tokenType || "Bearer").trim();
+    fireRequest = {
+      ...request,
+      auth:
+        cfg.addTo === "query"
+          ? { type: "apikey", addTo: "query", key: "access_token", value: token.accessToken }
+          : { type: "apikey", addTo: "header", key: "Authorization", value: `${prefix} ${token.accessToken}` }
+    };
+    const durationSec = Number(config?.durationSec) || 0;
+    if (token.expiresAt && durationSec && token.expiresAt < Date.now() + durationSec * 1000) {
+      warning = "This request's OAuth token expires before the run finishes — Surge doesn't refresh tokens mid-run, so later requests may fail with 401.";
+    }
+  }
+
+  let testUrl;
+  try {
+    testUrl = buildUrl(fireRequest, environment);
+  } catch {
+    return { ok: false, error: `Invalid URL: "${resolveVariables(request.url, environment) || request.url}"` };
+  }
+
+  // Multipart bodies are built ONCE, here — file reads and text-field variable resolution happen a
+  // single time regardless of VU count or run length, not per fire. This is safe to replay
+  // concurrently: FormData/Blob parts are immutable and re-readable (unlike a single-use stream),
+  // so electron/lib/surge.cjs's fire loop just reuses the same FormData for every VU/request. The
+  // trade-off (documented, not a bug): unlike JSON/text bodies, dynamic values in multipart text
+  // fields (e.g. {{$randomUUID}}) resolve once for the whole run rather than re-rolling per request.
+  let multipartBody;
+  if (fireRequest.bodyType === "multipart") {
+    try {
+      multipartBody = await buildMultipart(fireRequest, environment);
+    } catch (error) {
+      return { ok: false, error: `Multipart body: ${error && error.message ? error.message : String(error)}` };
+    }
+  }
+
+  const insecure = request.settings?.insecureTLS === true || appSettings.sslVerify === false;
+  const cert = (appSettings.clientCerts || []).find((c) => hostMatches(testUrl.hostname, c.host));
+
+  const result = await surge.start({
+    config,
+    caps: surgeCaps(),
+    request: fireRequest,
+    environment,
+    multipartBody,
+    dispatcherOpts: { proxyUrl: appSettings.proxyUrl, insecure, certPath: cert?.certPath, keyPath: cert?.keyPath, passphrase: cert?.passphrase },
+    requestMeta: { id: request.id, name: request.name, method: request.method, url: testUrl.toString() }
+  });
+  return warning ? { ...result, warning } : result;
+});
+ipcMain.handle("surge:stop", async () => surge.stop());
+ipcMain.handle("surge:status", async () => surge.status());
+ipcMain.handle("surge:history", async (_, limit) => surge.history(limit));
+ipcMain.handle("surge:clearHistory", async () => surge.clearHistory());
+ipcMain.handle("surge:caps", async () => surgeCaps());
+
+// ---------- .otc report files (share a Surge run with someone else) ----------
+// These three deliberately move only BYTES and already-validated records: the sole place a `.otc`
+// file is understood is src/lib/surge-report.ts in the renderer, so there is one parser to keep
+// correct and one set of error messages, and this process never has to trust file contents.
+const SURGE_REPORT_FILTERS = {
+  otc: { name: "Orbittest report", extensions: ["otc"] },
+  html: { name: "HTML report", extensions: ["html"] },
+  json: { name: "JSON report", extensions: ["json"] }
+};
+
+ipcMain.handle("surge:exportReport", async (_, { fileName, content, format }) => {
+  const safeName = path.basename(String(fileName || "surge-report.otc"));
+  const filter = SURGE_REPORT_FILTERS[format] || SURGE_REPORT_FILTERS.otc;
+  const result = await showSaveDialog({
+    title: "Export Surge report",
+    defaultPath: path.join(app.getPath("documents"), safeName),
+    filters: [filter, { name: "All Files", extensions: ["*"] }]
+  });
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.writeFile(result.filePath, String(content ?? ""), "utf8");
+    return { ok: true, path: result.filePath };
+  } catch (error) {
+    return { ok: false, error: `Could not save the report: ${error.message}` };
+  }
+});
+
+ipcMain.handle("surge:pickReport", async () => {
+  const result = await showOpenDialog({
+    title: "Import Surge report",
+    properties: ["openFile"],
+    filters: [
+      { name: "Orbittest report", extensions: ["otc"] },
+      { name: "All Files", extensions: ["*"] }
+    ]
+  });
+  if (result.canceled || !result.filePaths?.[0]) return { ok: false, canceled: true };
+  try {
+    const file = result.filePaths[0];
+    return { ok: true, path: file, fileName: path.basename(file), content: await fs.readFile(file, "utf8") };
+  } catch (error) {
+    return { ok: false, error: `Could not read that file: ${error.message}` };
+  }
+});
+
+ipcMain.handle("surge:importRuns", async (_, { runs, source }) => surge.importRuns(runs, source));
+surge.setEmitter((channel, payload) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
 });
 
 // ---------- Pulsar (scheduled monitors) ----------
@@ -1238,7 +1454,7 @@ ipcMain.handle("io:exportVariables", async (_, payload) => {
   if (!["globals", "environment", "collection"].includes(kind)) return { ok: false, error: "Unknown variable scope." };
   const doc = buildVariablesDoc(payload);
   const slug = String(payload.name || kind).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || kind;
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialog({
     title: "Export variables",
     defaultPath: path.join(app.getPath("documents"), `orbittest-${slug}-variables.json`),
     filters: [{ name: "JSON", extensions: ["json"] }]
@@ -1278,7 +1494,7 @@ ipcMain.handle("git:hasToken", async () => git.hasToken());
 // Data-driven runs: pick a CSV/JSON dataset (returns its text for parsing in the renderer),
 // and re-read it by path at run time so edits to the file are always picked up live.
 ipcMain.handle("io:pickDataFile", async () => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialog({
     title: "Choose a data file",
     filters: [{ name: "Data files", extensions: ["csv", "json"] }],
     properties: ["openFile"]
@@ -1302,7 +1518,6 @@ ipcMain.handle("io:readDataFile", async (_, file) => {
 
 // Write an HTML run report to a temp file and open it in the default browser.
 ipcMain.handle("io:openReport", async (_, html) => {
-  if (!licenseAllows("report")) return { ok: false, error: "The run report requires a full license." };
   try {
     const file = path.join(app.getPath("temp"), `orbit-run-report-${Date.now()}.html`);
     await fs.writeFile(file, String(html), "utf8");
@@ -1315,9 +1530,8 @@ ipcMain.handle("io:openReport", async (_, html) => {
 
 // Save report content (html or json) to a user-chosen location.
 ipcMain.handle("io:saveReport", async (_, { format, content }) => {
-  if (!licenseAllows("report")) return { ok: false, error: "The run report requires a full license." };
   const ext = format === "json" ? "json" : "html";
-  const result = await dialog.showSaveDialog(mainWindow, {
+  const result = await showSaveDialog({
     title: "Save run report",
     defaultPath: path.join(app.getPath("documents"), `orbit-run-report.${ext}`),
     filters: [{ name: ext.toUpperCase(), extensions: [ext] }]
@@ -1325,6 +1539,25 @@ ipcMain.handle("io:saveReport", async (_, { format, content }) => {
   if (result.canceled || !result.filePath) return { ok: false, canceled: true };
   try {
     await fs.writeFile(result.filePath, String(content), "utf8");
+    return { ok: true, path: result.filePath };
+  } catch (error) {
+    return { ok: false, error: `Save failed: ${error.message}` };
+  }
+});
+
+// Save a response body (any content type — JSON, HTML, or a binary file such as a PDF/image from
+// a multipart download) to a user-chosen location via the native Save dialog.
+ipcMain.handle("io:saveResponseFile", async (_, { fileName, content, encoding }) => {
+  const safeName = path.basename(String(fileName || "response.bin"));
+  const ext = path.extname(safeName).replace(/^\./, "");
+  const result = await showSaveDialog({
+    title: "Save response",
+    defaultPath: path.join(app.getPath("downloads"), safeName),
+    filters: ext ? [{ name: `${ext.toUpperCase()} File`, extensions: [ext] }, { name: "All Files", extensions: ["*"] }] : [{ name: "All Files", extensions: ["*"] }]
+  });
+  if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+  try {
+    await fs.writeFile(result.filePath, String(content ?? ""), encoding === "base64" ? "base64" : "utf8");
     return { ok: true, path: result.filePath };
   } catch (error) {
     return { ok: false, error: `Save failed: ${error.message}` };
@@ -1439,17 +1672,32 @@ ipcMain.handle("perf:ping", (_e, target) => {
   });
 });
 ipcMain.handle("app:pickFile", async (_, title) => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const result = await showOpenDialog({
     title: title || "Choose a file",
     properties: ["openFile"]
   });
   return result.canceled || !result.filePaths[0] ? null : result.filePaths[0];
 });
 
-// ---------- licensing (offline, machine-locked) ----------
-ipcMain.handle("license:state", () => license.getState());
-ipcMain.handle("license:activate", (_, key) => license.activate(key));
-ipcMain.handle("license:deactivate", () => license.deactivate());
+// window.confirm()/alert() in the renderer show a native dialog Electron manages internally —
+// unlike showOpenDialog/showSaveDialog above, there's no wrapper the app calls through, so every
+// renderer call site that uses window.confirm() (see src/lib/confirm.ts) invokes this afterward.
+// Without it, the window can be left keyboard/mouse-dead, same root cause restoreRendererFocus()
+// exists to fix for the dialog wrappers.
+ipcMain.handle("app:refocus", () => {
+  restoreRendererFocus();
+  return { ok: true };
+});
+
+// ---------- integrated terminal (PTY sessions) ----------
+ipcMain.handle("terminal:shells", () => terminal.shells());
+ipcMain.handle("terminal:create", (_e, options) => terminal.create(options));
+ipcMain.handle("terminal:resize", (_e, id, cols, rows) => terminal.resize(id, cols, rows));
+ipcMain.handle("terminal:kill", (_e, id) => terminal.kill(id));
+ipcMain.handle("terminal:buffer", (_e, id) => terminal.buffer(id));
+ipcMain.handle("terminal:list", () => terminal.list());
+// Keystrokes are fire-and-forget send() — lower latency than invoke on the input hot path.
+ipcMain.on("terminal:input", (_e, id, data) => terminal.write(id, data));
 
 ipcMain.handle("updates:check", () => checkForUpdates(app, isDev));
 ipcMain.handle("updates:install", () => {
@@ -1459,8 +1707,6 @@ ipcMain.handle("updates:install", () => {
 app.whenReady().then(async () => {
   // Makes Windows group the app under its own identity (and use its icon, not Electron's).
   if (process.platform === "win32") app.setAppUserModelId("com.orbittest.client");
-  // Wire the license engine to OS-encrypted storage and turn enforcement on.
-  license.configure({ storePath: path.join(app.getPath("userData"), "orbit-license.dat"), safeStorage });
   oauth.configure({ storePath: path.join(app.getPath("userData"), "orbit-oauth.dat"), safeStorage });
   git.configure({
     storePath: path.join(app.getPath("userData"), "orbit-git.dat"),
@@ -1473,9 +1719,23 @@ app.whenReady().then(async () => {
   await systemProxy.restoreStaleOnStartup().catch(() => {});
   // Beacon's HTTPS-decryption CA — the private key is stored OS-encrypted, never shipped.
   beaconCa.configure({ storePath: path.join(app.getPath("userData"), "orbit-beacon-ca.dat"), safeStorage });
+  // Chaos Mode rule DEFINITIONS persist across restarts (per-machine testing config, same
+  // orbit-config.json file as window bounds/recent workspaces); the enabled flag never does —
+  // Chaos always starts off after a relaunch (see beacon.cjs's chaosEnabled comment).
+  const persistedBeaconConfig = await readConfig();
+  if (Array.isArray(persistedBeaconConfig.beaconChaosRules)) beacon.setChaosRules(persistedBeaconConfig.beaconChaosRules);
   // Pulsar monitor run-results store (NDJSON, one file per monitor, outside the workspace).
   pulsarStore.configure({ dir: path.join(app.getPath("userData"), "pulsar") });
-  licenseReady = true;
+  // Surge load-test run-history store (NDJSON, one record per completed run, outside the workspace).
+  surge.configure({ dir: path.join(app.getPath("userData"), "surge") });
+  // Integrated terminal: sessions open in the workspace folder so CLI tools (orbittest,
+  // claude, git) operate on the user's collections right away.
+  terminal.configure({
+    send: (channel, payload) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, payload);
+    },
+    defaultCwd: () => path.dirname(currentWorkspaceFile)
+  });
   await restoreLastWorkspace();
   await loadSettings();
   const windowState = await loadWindowState();
@@ -1494,8 +1754,9 @@ app.on("activate", () => {
 let teardownDone = false;
 app.on("before-quit", (event) => {
   void stopGhostServer();
-  clearBeaconSessionTimer();
   void beacon.stop();
+  void surge.stop();
+  terminal.disposeAll();
   if (beaconSystemProxyOn && !teardownDone) {
     event.preventDefault();
     teardownDone = true;

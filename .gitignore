@@ -36,5 +36,9 @@ Thumbs.db
 .env.*
 !.env.example
 
-# License signing keys — the PRIVATE key must never be committed or shipped.
+# Local keys and credentials — never committed or shipped.
 secrets/
+*.pem
+*.key
+*.p12
+*.pfx

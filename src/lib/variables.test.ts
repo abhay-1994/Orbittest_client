@@ -77,4 +77,35 @@ describe("upsertVariables", () => {
     expect(next).toHaveLength(1);
     expect(next[0].value).toBe("1");
   });
+
+  const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c";
+
+  it("flags a new row secret when the script marked the key { secret: true }", () => {
+    const next = upsertVariables([], { sessionId: "plain-id-123" }, new Set(["sessionId"]));
+    expect(next[0].secret).toBe(true);
+  });
+
+  it("upgrades an existing row to secret on an explicit mark, and never clears the flag", () => {
+    const rows = [row("token", "old"), { ...row("apiKey", "x"), secret: true }];
+    const next = upsertVariables(rows, { token: "new", apiKey: "y" }, new Set(["token"]));
+    expect(next.find((r) => r.key === "token")?.secret).toBe(true);
+    expect(next.find((r) => r.key === "apiKey")?.secret).toBe(true); // user's flag survives
+  });
+
+  it("auto-flags a NEW row whose value looks like a credential (JWT)", () => {
+    const next = upsertVariables([], { token: JWT });
+    expect(next[0].secret).toBe(true);
+  });
+
+  it("auto-flags a NEW row by name context (apiKey + long opaque value)", () => {
+    const next = upsertVariables([], { apiKey: "abc123def456ghi789" });
+    expect(next[0].secret).toBe(true);
+  });
+
+  it("does not auto-flag ordinary values, and never auto-upgrades an existing row", () => {
+    const fresh = upsertVariables([], { page: "2", baseUrl: "https://api.example.com" });
+    expect(fresh.every((r) => !r.secret)).toBe(true);
+    const existing = upsertVariables([row("token", "old")], { token: JWT }); // user chose unflagged
+    expect(existing[0].secret).toBeUndefined();
+  });
 });

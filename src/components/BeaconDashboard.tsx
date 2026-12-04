@@ -151,12 +151,12 @@ function methodClass(method: string): string {
 function StatusDonut({ status, total }: { status: BeaconMetrics["status"]; total: number }) {
   const R = 52;
   const C = 2 * Math.PI * R;
-  let offset = 0;
-  const segments = status.map((s) => {
-    const frac = total ? s.count / total : 0;
-    const seg = { ...s, frac, dash: frac * C, offset };
-    offset += frac * C;
-    return seg;
+  // Each segment starts where the previous one ended: offset = sum of the earlier dash lengths.
+  const fracs = status.map((s) => (total ? s.count / total : 0));
+  const segments = status.map((s, i) => {
+    const frac = fracs[i];
+    const offset = fracs.slice(0, i).reduce((sum, f) => sum + f * C, 0);
+    return { ...s, frac, dash: frac * C, offset };
   });
   return (
     <div className="bd-donut-wrap">
@@ -361,6 +361,15 @@ function HostBars({ hosts, onPick }: { hosts: HostStat[]; onPick?: (host: string
 
 // ---------- endpoints table (sortable) ----------
 
+function SortHeader({ k, label, sort, onSort }: { k: SortKey; label: string; sort: SortKey; onSort: (k: SortKey) => void }) {
+  return (
+    <button className={`bd-th num ${sort === k ? "on" : ""}`} onClick={() => onSort(k)}>
+      {label}
+      <ArrowUpDown size={10} />
+    </button>
+  );
+}
+
 function EndpointTable({ endpoints, onPick }: { endpoints: EndpointStat[]; onPick?: (host: string) => void }) {
   const [sort, setSort] = useState<SortKey>("count");
   const sorted = useMemo(() => {
@@ -370,22 +379,15 @@ function EndpointTable({ endpoints, onPick }: { endpoints: EndpointStat[]; onPic
   }, [endpoints, sort]);
   const maxCount = Math.max(1, ...sorted.map((e) => e.count));
 
-  const Header = ({ k, label }: { k: SortKey; label: string }) => (
-    <button className={`bd-th num ${sort === k ? "on" : ""}`} onClick={() => setSort(k)}>
-      {label}
-      <ArrowUpDown size={10} />
-    </button>
-  );
-
   return (
     <div className="bd-table">
       <div className="bd-table-head">
         <span>Endpoint</span>
-        <Header k="count" label="Calls" />
-        <Header k="errorRate" label="Errors" />
-        <Header k="avg" label="Avg" />
-        <Header k="p95" label="p95" />
-        <Header k="bytes" label="Data" />
+        <SortHeader k="count" label="Calls" sort={sort} onSort={setSort} />
+        <SortHeader k="errorRate" label="Errors" sort={sort} onSort={setSort} />
+        <SortHeader k="avg" label="Avg" sort={sort} onSort={setSort} />
+        <SortHeader k="p95" label="p95" sort={sort} onSort={setSort} />
+        <SortHeader k="bytes" label="Data" sort={sort} onSort={setSort} />
       </div>
       {sorted.map((e) => (
         <div className="bd-table-row" key={e.key} onClick={() => onPick?.(e.host)} title="Filter Traffic to this host">

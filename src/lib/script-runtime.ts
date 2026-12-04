@@ -45,7 +45,13 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
   const data = payload.data || {};
   const iteration = payload.iteration ?? null;
 
-  const writes: ScopedWrites = { local: {}, environment: {}, collection: {}, global: {} };
+  // Keys the script explicitly marks secret (third arg { secret: true } on the persisted setters).
+  const secretMarks: Record<"environment" | "collection" | "global", string[]> = {
+    environment: [],
+    collection: [],
+    global: []
+  };
+  const writes: ScopedWrites = { local: {}, environment: {}, collection: {}, global: {}, secrets: secretMarks };
 
   // Self-contained id generator — must NOT rely on crypto.randomUUID, which can throw in a
   // non-secure-context worker and silently blow up the whole run.
@@ -83,9 +89,18 @@ export function executeScript(payload: SandboxPayload): SandboxResult {
 
   const read = (key: string) =>
     writes.local[key] ?? writes.environment[key] ?? writes.collection[key] ?? writes.global[key] ?? baseVars[key];
-  const setter = (bucket: keyof ScopedWrites) => (key: string, value: unknown) => {
-    writes[bucket][String(key)] = String(value);
-  };
+  // Persisted setters accept `{ secret: true }` so captured credentials (tokens, keys) are
+  // stored flagged secret — masked in the UI and redacted from exports and Git pushes.
+  // The flag is meaningless for `local` writes (they never persist) and is ignored there.
+  const setter =
+    (bucket: "local" | "environment" | "collection" | "global") =>
+    (key: string, value: unknown, opts?: { secret?: boolean }) => {
+      const name = String(key);
+      writes[bucket][name] = String(value);
+      if (bucket !== "local" && opts && opts.secret === true && secretMarks[bucket].indexOf(name) === -1) {
+        secretMarks[bucket].push(name);
+      }
+    };
   const api = {
     env: { get: read, set: setter("environment") },
     get: read,
@@ -204,7 +219,7 @@ export function runtimeWorkerSource(): string {
     "  try {",
     "    result = __execute({ mode: data.mode, script: data.script, baseVars: data.baseVars, response: data.response, data: data.data, iteration: data.iteration });",
     "  } catch (err) {",
-    "    result = { results: [], writes: { local: {}, environment: {}, collection: {}, global: {} }, error: (err && err.message) ? String(err.message) : String(err) };",
+    "    result = { results: [], writes: { local: {}, environment: {}, collection: {}, global: {}, secrets: { environment: [], collection: [], global: [] } }, error: (err && err.message) ? String(err.message) : String(err) };",
     "  }",
     "  self.postMessage({ nonce: data.nonce, result: result });",
     "};"

@@ -20,7 +20,11 @@ const electronStub = {
     on: () => {}
   },
   BrowserWindow: class {},
-  ipcMain: { handle: (channel, fn) => handlers.set(channel, fn) },
+  ipcMain: {
+    handle: (channel, fn) => handlers.set(channel, fn),
+    // Fire-and-forget channels (ipcRenderer.send) — used by the terminal input hot path.
+    on: (channel, fn) => handlers.set(channel, fn)
+  },
   shell: { openExternal: () => {} },
   dialog: {
     // Directory picker used by the git-friendly export.
@@ -49,6 +53,10 @@ function check(label, condition, detail = "") {
 
 async function main() {
   // Local echo server for request tests.
+  let echoHits = 0; // counts requests that reach the generic /echo fallback below — used to prove
+  // a Chaos "error"/"drop" rule genuinely never contacts the real upstream.
+  let lastEchoHeaders = null; // last generic-fallback request's headers — used to inspect the
+  let lastEchoBody = null; // multipart Content-Type/boundary and raw body Surge actually sent.
   const echo = http.createServer((req, res) => {
     let body = "";
     req.on("data", (chunk) => (body += chunk));
@@ -91,6 +99,9 @@ async function main() {
         }));
         return;
       }
+      echoHits++;
+      lastEchoHeaders = req.headers;
+      lastEchoBody = body || null;
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
@@ -193,6 +204,29 @@ async function main() {
   check("ghost:status reports running", ghostStatus.running === true);
   const stopped = await invoke("ghost:stop");
   check("ghost stops", stopped.running === false);
+  // Stopping must free the port, so a restart binds the very same one (stable base URL).
+  const ghostAgain = await invoke("ghost:start", [{ method: "GET", path: "/users", status: 200, delayMs: 0, body: { users: [1, 2] } }]);
+  check(
+    "ghost restarts on the same port",
+    ghostAgain.running === true && (ghostAgain.port === ghost.port || ghostAgain.preferredPortBusy === true),
+    `was ${ghost.port}, got ${ghostAgain.port}`
+  );
+  await invoke("ghost:stop");
+  // When another process holds the preferred port, Ghost falls back to a free one instead of failing.
+  const { PREFERRED_PORT } = require(path.join(__dirname, "..", "electron", "lib", "ghost.cjs"));
+  const squatter = http.createServer(() => {});
+  await new Promise((resolve, reject) => {
+    squatter.once("error", reject);
+    squatter.listen(PREFERRED_PORT, "127.0.0.1", resolve);
+  }).catch(() => {}); // if the port is already busy on this machine, the fallback assertion below still holds
+  const ghostFallback = await invoke("ghost:start", [{ method: "GET", path: "/users", status: 200, delayMs: 0, body: { users: [1, 2] } }]);
+  check(
+    "ghost falls back when its port is taken",
+    ghostFallback.running === true && ghostFallback.port !== PREFERRED_PORT && ghostFallback.preferredPortBusy === true,
+    `port ${ghostFallback.port}`
+  );
+  await invoke("ghost:stop");
+  await new Promise((resolve) => squatter.close(resolve));
 
   console.log("beacon (capturing proxy)");
   // Pure helpers — exercise the security-relevant logic directly.
@@ -216,10 +250,10 @@ async function main() {
   const beaconStarted = await invoke("beacon:start", { useSystemProxy: false });
   check("beacon starts on loopback", beaconStarted.running === true && beaconStarted.port > 0, JSON.stringify(beaconStarted).slice(0, 160));
   check("beacon does not touch system proxy when opted out", beaconStarted.systemProxyOn === false);
-  check("free tier session is time-boxed (30 min)", beaconStarted.sessionMs === 30 * 60 * 1000 && beaconStarted.sessionEndsAt > Date.now() && beaconStarted.expired === false, JSON.stringify({ sessionMs: beaconStarted.sessionMs, endsAt: beaconStarted.sessionEndsAt }));
+  check("capture sessions are not time-limited", !("sessionMs" in beaconStarted) && !("sessionEndsAt" in beaconStarted) && !("expired" in beaconStarted), JSON.stringify(beaconStarted).slice(0, 160));
   check("body cap defaults to 1 MB", beaconStarted.bodyCap === 1024 * 1024, String(beaconStarted.bodyCap));
   const capSet = await invoke("beacon:setBodyCap", 5 * 1024 * 1024);
-  check("body cap is configurable (and clamped state returned)", capSet.bodyCap === 5 * 1024 * 1024 && capSet.sessionEndsAt > 0, String(capSet.bodyCap));
+  check("body cap is configurable (and clamped state returned)", capSet.bodyCap === 5 * 1024 * 1024 && capSet.running === true, String(capSet.bodyCap));
   const capClamp = await invoke("beacon:setBodyCap", 999 * 1024 * 1024);
   check("body cap is clamped to the 10 MB ceiling", capClamp.bodyCap === 10 * 1024 * 1024, String(capClamp.bodyCap));
   const hostsSet = await invoke("beacon:setDecryptHosts", ["API.Example.com", " ", "*.test.dev"]);
@@ -280,13 +314,585 @@ async function main() {
     JSON.stringify(har.log.entries[0] || {}).slice(0, 160)
   );
 
+  // Edit & Resend (replay): send an edited request through Beacon, capture the result, and verify
+  // the security guards (only http(s); reject CR/LF header injection).
+  const replayed = await invoke("beacon:replay", {
+    method: "POST",
+    url: `${base}/echo`,
+    headers: { "content-type": "application/json", "x-replay": "1" },
+    body: '{"edited":"resend"}'
+  });
+  check("beacon replay sends and captures an edited request", replayed.ok === true && replayed.status === 200 && Boolean(replayed.id), JSON.stringify(replayed).slice(0, 160));
+  const replayDetail = replayed.id ? await invoke("beacon:detail", replayed.id) : null;
+  check(
+    "beacon replay records the resent body + flags it replayed",
+    Boolean(replayDetail) && replayDetail.replayed === true && replayDetail.reqBody === '{"edited":"resend"}' && replayDetail.resBody.includes("/echo"),
+    JSON.stringify(replayDetail || {}).slice(0, 160)
+  );
+  const replayBadProto = await invoke("beacon:replay", { method: "GET", url: "file:///etc/passwd" });
+  check("beacon replay rejects non-http(s) URLs", replayBadProto.ok === false && /http/.test(replayBadProto.error || ""), JSON.stringify(replayBadProto));
+  const replayInjection = await invoke("beacon:replay", { method: "GET", url: `${base}/echo`, headers: { "X-Evil": "a\r\nHost: evil.com" } });
+  check("beacon replay rejects CR/LF header injection", replayInjection.ok === false && /illegal/.test(replayInjection.error || ""), JSON.stringify(replayInjection));
+  check("sanitizeReplayHeaders strips hop-by-hop + sets Host", (() => {
+    const h = beaconLib.sanitizeReplayHeaders({ Connection: "keep-alive", "X-Keep": "1" }, "api.example.com");
+    return h && h["X-Keep"] === "1" && !("Connection" in h) && h.Host === "api.example.com";
+  })());
+  check("sanitizeReplayHeaders returns null on CR/LF injection", beaconLib.sanitizeReplayHeaders({ "X-Bad": "v\r\nInjected: 1" }, "h") === null);
+
+  // ---- Breakpoints (intercept & edit) ----
+  check(
+    "matchBreakpoint honours host substring + method + stage",
+    (() => {
+      beaconLib.setBreakpointRules([{ host: "example.com", method: "GET", stage: "request" }]);
+      beaconLib.setBreakpointsEnabled(true);
+      const hit = beaconLib.matchBreakpoint("request", { method: "GET", url: "https://api.example.com/x", host: "api.example.com" });
+      const wrongMethod = beaconLib.matchBreakpoint("request", { method: "POST", url: "https://api.example.com/x", host: "api.example.com" });
+      const wrongStage = beaconLib.matchBreakpoint("response", { method: "GET", url: "https://api.example.com/x", host: "api.example.com" });
+      beaconLib.setBreakpointsEnabled(false);
+      beaconLib.setBreakpointRules([]);
+      return hit === true && wrongMethod === false && wrongStage === false;
+    })()
+  );
+
+  const bpState = await invoke("beacon:setBreakpointRules", [{ id: "t1", host: "127.0.0.1", method: "POST", stage: "request" }]);
+  check("breakpoint rule stored + normalized", bpState.breakpoints.rules.length === 1 && bpState.breakpoints.rules[0].stage === "request");
+  const bpOn = await invoke("beacon:setBreakpoints", true);
+  check("breakpoints enabled", bpOn.breakpoints.enabled === true);
+
+  // Auto-resolve emitted request-stage breakpoints by editing the body (renderer's job, simulated).
+  let bpFires = 0;
+  beaconLib.setEmitter((channel, payload) => {
+    if (channel === "beacon:breakpoint" && payload.stage === "request") {
+      bpFires++;
+      beaconLib.resolveBreakpoint(payload.id, { action: "continue", reqBody: '{"intercepted":true}' });
+    }
+  });
+  const interceptedRes = await viaProxy("POST", `${base}/echo`, '{"orig":1}');
+  check(
+    "breakpoint pauses + edits the matched request",
+    bpFires === 1 && JSON.parse(interceptedRes.body).body === '{"intercepted":true}',
+    interceptedRes.body.slice(0, 120)
+  );
+
+  // A non-matching request (GET) must flow straight through — per-request model, others not held.
+  const flowedRes = await viaProxy("GET", `${base}/echo`);
+  check("non-matching traffic flows through while breakpoints on", bpFires === 1 && flowedRes.status === 200);
+
+  // Abort verdict blocks the upstream and returns the chosen status to the client.
+  beaconLib.setEmitter((channel, payload) => {
+    if (channel === "beacon:breakpoint") beaconLib.resolveBreakpoint(payload.id, { action: "abort", status: 418, resBody: "blocked" });
+  });
+  const abortedRes = await viaProxy("POST", `${base}/echo`, "x");
+  check("breakpoint abort blocks upstream with chosen status", abortedRes.status === 418 && abortedRes.body === "blocked", JSON.stringify({ s: abortedRes.status, b: abortedRes.body }));
+
+  beaconLib.setEmitter(null);
+  const bpOff = await invoke("beacon:setBreakpoints", false);
+  check("breakpoints disabled + pending released", bpOff.breakpoints.enabled === false && bpOff.breakpoints.pending === 0);
+  await invoke("beacon:setBreakpointRules", []);
+  const bpRow = (await invoke("beacon:list", 0)).rows.find((r) => r.breakpointed);
+  check("breakpointed exchange is flagged in the list", Boolean(bpRow) && bpRow.breakpointed === true);
+
+  // ---- Chaos Mode (fault injection) ----
+  // Pure helpers first — exercise clamping/matching/mutation logic directly (same convention as
+  // the breakpoint checks above; electron/lib/*.cjs has no Vitest coverage by project convention).
+  check(
+    "normalizeChaosRule clamps probability/status/delay and defaults an unknown action to latency",
+    (() => {
+      const r1 = beaconLib.normalizeChaosRule({ probabilityPct: 250, action: { type: "bogus" } });
+      const r2 = beaconLib.normalizeChaosRule({ probabilityPct: -10, action: { type: "error", status: 9999 } });
+      const r3 = beaconLib.normalizeChaosRule({ action: { type: "latency", delayMs: 999999 } });
+      return r1.probabilityPct === 100 && r1.action.type === "latency" && r2.probabilityPct === 0 && r2.action.status === 599 && r3.action.delayMs === 60000;
+    })(),
+    ""
+  );
+  check(
+    "matchChaosRule: first enabled match in array order wins (unlike breakpoints' any-match OR)",
+    (() => {
+      beaconLib.setChaosRules([
+        { id: "a", host: "example.com", action: { type: "error", status: 500 } },
+        { id: "b", host: "example.com", action: { type: "drop" } }
+      ]);
+      beaconLib.setChaosEnabled(true);
+      const hit = beaconLib.matchChaosRule({ method: "GET", url: "https://api.example.com/x", host: "api.example.com" });
+      beaconLib.setChaosEnabled(false);
+      beaconLib.setChaosRules([]);
+      return Boolean(hit) && hit.id === "a";
+    })()
+  );
+  check(
+    "rollChaos: probability boundaries with an injected randFn",
+    (() => {
+      const rule = beaconLib.normalizeChaosRule({ id: "p", host: "x.test", probabilityPct: 50, action: { type: "drop" } });
+      beaconLib.setChaosRules([rule]);
+      beaconLib.setChaosEnabled(true);
+      const req = { method: "GET", url: "https://x.test/x", host: "x.test" };
+      const always = beaconLib.rollChaos(req, () => 0); // 0 * 100 = 0 < 50 -> fires
+      const never = beaconLib.rollChaos(req, () => 0.9999); // 99.99 >= 50 -> does not fire
+      beaconLib.setChaosEnabled(false);
+      beaconLib.setChaosRules([]);
+      return Boolean(always) && !never;
+    })()
+  );
+  check(
+    "truncateBody clamps to the buffer length and no-ops on empty input",
+    (() => {
+      const t1 = beaconLib.truncateBody(Buffer.from("hello world"), 5);
+      const t2 = beaconLib.truncateBody(Buffer.from("hi"), 999);
+      const t3 = beaconLib.truncateBody(Buffer.alloc(0), 5);
+      return t1.toString() === "hello" && t2.toString() === "hi" && t3.length === 0;
+    })()
+  );
+  check(
+    "flipBytes preserves length and flips a deterministic set of bytes",
+    (() => {
+      const input = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      const seq = [0, 0.5, 0.99]; // -> indices 0, 5, 9 for a 10-byte buffer
+      let i = 0;
+      const out = beaconLib.flipBytes(input, 30, () => seq[i++ % seq.length]);
+      return out.length === input.length && out[0] === (1 ^ 0xff) && out[5] === (6 ^ 0xff) && out[9] === (10 ^ 0xff);
+    })()
+  );
+  check(
+    "jitteredDelay stays within [delay-jitter, delay+jitter] and is never negative",
+    (() => {
+      const low = beaconLib.jitteredDelay(100, 50, () => 0); // offset = -50
+      const high = beaconLib.jitteredDelay(100, 50, () => 1); // offset = +50
+      const clamped = beaconLib.jitteredDelay(10, 50, () => 0); // would be -40 -> clamped to 0
+      return low === 50 && high === 150 && clamped === 0;
+    })()
+  );
+  check(
+    "stripContentHeaders drops content-encoding/content-length, keeps everything else",
+    (() => {
+      const out = beaconLib.stripContentHeaders({ "content-type": "application/json", "content-encoding": "gzip", "content-length": "123" });
+      return out["content-type"] === "application/json" && !("content-encoding" in out) && !("content-length" in out);
+    })()
+  );
+
+  console.log("beacon Chaos Mode (fault injection) — integration");
+  const chaosOn = await invoke("beacon:setChaos", true);
+  check("chaos enabled via IPC", chaosOn.chaos.enabled === true, JSON.stringify(chaosOn.chaos));
+
+  // latency: real upstream response, delayed before being written back to the client.
+  beaconLib.setChaosRules([{ id: "lat", host: "127.0.0.1", urlContains: "chaos=latency", probabilityPct: 100, action: { type: "latency", delayMs: 300, jitterMs: 0 } }]);
+  const latStart = Date.now();
+  const latRes = await viaProxy("GET", `${base}/echo?chaos=latency`);
+  const latElapsed = Date.now() - latStart;
+  check("chaos latency rule delays the response by ~delayMs", latRes.status === 200 && latElapsed >= 280, `elapsed=${latElapsed}`);
+  const latRow = (await invoke("beacon:list", 0)).rows.find((r) => r.url.includes("chaos=latency"));
+  check("chaos-delayed entry is flagged with the firing rule + action", Boolean(latRow) && latRow.chaos && latRow.chaos.action === "latency", JSON.stringify(latRow));
+
+  // error: forces a status/body WITHOUT ever reaching the real upstream.
+  const echoHitsBeforeError = echoHits;
+  beaconLib.setChaosRules([{ id: "err", host: "127.0.0.1", urlContains: "chaos=error", probabilityPct: 100, action: { type: "error", status: 503, body: '{"forced":true}' } }]);
+  const errRes = await viaProxy("POST", `${base}/echo?chaos=error`, "irrelevant");
+  check("chaos error rule forces the configured status + body", errRes.status === 503 && errRes.body === '{"forced":true}', JSON.stringify(errRes));
+  check("chaos error rule never reaches the real upstream", echoHits === echoHitsBeforeError, `before=${echoHitsBeforeError} after=${echoHits}`);
+
+  // drop: resets the connection, no response ever sent.
+  beaconLib.setChaosRules([{ id: "drop", host: "127.0.0.1", urlContains: "chaos=drop", probabilityPct: 100, action: { type: "drop" } }]);
+  const dropOutcome = await viaProxy("GET", `${base}/echo?chaos=drop`)
+    .then(() => "completed")
+    .catch(() => "reset");
+  check("chaos drop rule resets the connection instead of responding", dropOutcome === "reset", dropOutcome);
+  const dropRow = (await invoke("beacon:list", 0)).rows.find((r) => r.url.includes("chaos=drop"));
+  check(
+    "dropped entry is logged with an explanatory error + chaos badge",
+    Boolean(dropRow) && /Dropped/.test(dropRow.error || "") && dropRow.chaos && dropRow.chaos.action === "drop",
+    JSON.stringify(dropRow)
+  );
+
+  // corrupt (truncate): exact byte count — a mismatched Content-Length would hang the client
+  // instead of resolving, so a clean resolve here is itself proof the length is correct.
+  beaconLib.setChaosRules([{ id: "corrupt", host: "127.0.0.1", urlContains: "chaos=corrupt", probabilityPct: 100, action: { type: "corrupt", mode: "truncate", bytes: 5 } }]);
+  const corruptRes = await viaProxy("GET", `${base}/echo?chaos=corrupt`);
+  check(
+    "chaos corrupt(truncate) rule cuts the body to the exact byte count",
+    corruptRes.status === 200 && corruptRes.body === '{"met' && corruptRes.body.length === 5,
+    JSON.stringify(corruptRes)
+  );
+
+  // probabilityPct: 0 never fires — request flows through untouched.
+  beaconLib.setChaosRules([{ id: "never", host: "127.0.0.1", urlContains: "chaos=never", probabilityPct: 0, action: { type: "error", status: 500 } }]);
+  const neverRes = await viaProxy("GET", `${base}/echo?chaos=never`);
+  check("probabilityPct:0 never fires (request flows through untouched)", neverRes.status === 200, JSON.stringify(neverRes).slice(0, 120));
+
+  // Precedence: a breakpoint match always wins over a matching chaos rule for the same exchange.
+  beaconLib.setBreakpointRules([{ id: "bp1", host: "127.0.0.1", method: "GET", urlContains: "chaos=both", stage: "request" }]);
+  beaconLib.setBreakpointsEnabled(true);
+  beaconLib.setChaosRules([{ id: "c1", host: "127.0.0.1", urlContains: "chaos=both", probabilityPct: 100, action: { type: "drop" } }]);
+  beaconLib.setEmitter((channel, payload) => {
+    if (channel === "beacon:breakpoint") beaconLib.resolveBreakpoint(payload.id, { action: "continue" });
+  });
+  const precedenceRes = await viaProxy("GET", `${base}/echo?chaos=both`);
+  check("a breakpoint match wins over a matching chaos rule (traffic not dropped)", precedenceRes.status === 200, JSON.stringify(precedenceRes).slice(0, 120));
+  const precedenceRow = (await invoke("beacon:list", 0)).rows.find((r) => r.url.includes("chaos=both"));
+  check(
+    "precedence-winning entry is flagged breakpointed, not chaos",
+    Boolean(precedenceRow) && precedenceRow.breakpointed === true && precedenceRow.chaos === null,
+    JSON.stringify(precedenceRow)
+  );
+
+  beaconLib.setEmitter(null);
+  beaconLib.setBreakpointsEnabled(false);
+  beaconLib.setBreakpointRules([]);
+  const chaosOff = await invoke("beacon:setChaos", false);
+  check("chaos disabled via IPC", chaosOff.chaos.enabled === false);
+  beaconLib.setChaosRules([]);
+
+  // ---- WebSocket capture ----
+  const wsNet = require("node:net");
+  const wsCrypto = require("node:crypto");
+  const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+  // Minimal single-frame text encoder (<126 byte payloads) — masked for client→server.
+  const encodeWsText = (str, mask) => {
+    const payload = Buffer.from(str, "utf8");
+    if (mask) {
+      const key = Buffer.from([1, 2, 3, 4]);
+      const masked = Buffer.alloc(payload.length);
+      for (let i = 0; i < payload.length; i++) masked[i] = payload[i] ^ key[i & 3];
+      return Buffer.concat([Buffer.from([0x81, 0x80 | payload.length]), key, masked]);
+    }
+    return Buffer.concat([Buffer.from([0x81, payload.length]), payload]);
+  };
+
+  const wsFrame = encodeWsText("hello", true);
+  const wsDecoded = beaconLib.parseWsFrames(wsFrame);
+  check(
+    "parseWsFrames decodes a masked text frame",
+    wsDecoded.messages.length === 1 && wsDecoded.messages[0].kind === "text" && wsDecoded.messages[0].payload.toString() === "hello" && wsDecoded.rest.length === 0
+  );
+  const wsPartial = beaconLib.parseWsFrames(wsFrame.subarray(0, 4));
+  check("parseWsFrames buffers an incomplete frame", wsPartial.messages.length === 0 && wsPartial.rest.length === 4);
+
+  // End-to-end: a WS echo server, reached THROUGH the Beacon proxy, with frames captured.
+  const wsEcho = http.createServer();
+  wsEcho.on("upgrade", (req, socket) => {
+    const accept = wsCrypto.createHash("sha1").update(req.headers["sec-websocket-key"] + WS_GUID).digest("base64");
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    socket.on("data", (buf) => {
+      for (const m of beaconLib.parseWsFrames(buf).messages) if (m.opcode === 0x1) socket.write(encodeWsText(m.payload.toString("utf8"), false));
+    });
+    socket.on("error", () => {});
+  });
+  await new Promise((r) => wsEcho.listen(0, "127.0.0.1", r));
+  const wsPort = wsEcho.address().port;
+
+  const wsResult = await new Promise((resolve) => {
+    const proxy = wsNet.connect(beaconStarted.port, "127.0.0.1", () => {
+      const key = wsCrypto.randomBytes(16).toString("base64");
+      proxy.write(
+        `GET http://127.0.0.1:${wsPort}/chat HTTP/1.1\r\nHost: 127.0.0.1:${wsPort}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: ${key}\r\nSec-WebSocket-Version: 13\r\n\r\n`
+      );
+    });
+    let buf = Buffer.alloc(0);
+    let upgraded = false;
+    const done = (v) => {
+      try {
+        proxy.destroy();
+      } catch {
+        /* gone */
+      }
+      resolve(v);
+    };
+    proxy.on("data", (d) => {
+      buf = Buffer.concat([buf, d]);
+      if (!upgraded) {
+        const idx = buf.indexOf("\r\n\r\n");
+        if (idx >= 0) {
+          upgraded = /101/.test(buf.slice(0, idx).toString());
+          buf = buf.subarray(idx + 4);
+          if (upgraded) proxy.write(encodeWsText("ping-via-proxy", true));
+          else return done({ upgraded: false, echoed: null });
+        }
+      }
+      if (upgraded) {
+        const parsed = beaconLib.parseWsFrames(buf);
+        buf = parsed.rest;
+        const txt = parsed.messages.find((m) => m.opcode === 0x1);
+        if (txt) done({ upgraded: true, echoed: txt.payload.toString("utf8") });
+      }
+    });
+    proxy.on("error", () => resolve({ upgraded: false, echoed: null }));
+    setTimeout(() => done({ upgraded, echoed: null }), 3000);
+  });
+  check("websocket handshake relayed + echo received through proxy", wsResult.upgraded === true && wsResult.echoed === "ping-via-proxy", JSON.stringify(wsResult));
+
+  await new Promise((r) => setTimeout(r, 50)); // let the sniffer drain the last frame
+  const wsRow = (await invoke("beacon:list", 0)).rows.find((r) => r.ws);
+  check("websocket exchange captured as a ws row", Boolean(wsRow) && wsRow.method === "WS" && wsRow.wsMessages >= 2, JSON.stringify(wsRow || {}).slice(0, 160));
+  const wsDetail = wsRow ? await invoke("beacon:detail", wsRow.id) : null;
+  check(
+    "websocket messages captured in both directions",
+    Boolean(wsDetail) && Array.isArray(wsDetail.messages) && wsDetail.messages.some((m) => m.dir === "up" && m.text === "ping-via-proxy") && wsDetail.messages.some((m) => m.dir === "down"),
+    JSON.stringify(wsDetail && wsDetail.messages).slice(0, 200)
+  );
+  wsEcho.close();
+
+  // ---- Phase 5: session export (redaction) + reload ----
+  const secretReplay = await invoke("beacon:replay", {
+    method: "POST",
+    url: `${base}/echo`,
+    headers: { authorization: "Bearer super-secret-token-abcdef", "content-type": "application/json" },
+    body: '{"password":"hunter2hunter2"}'
+  });
+  const redacted = beaconLib.exportSession(true);
+  const redEntry = redacted.entries.find((e) => e.id === secretReplay.id);
+  check("session export redacts sensitive headers", Boolean(redEntry) && redEntry.reqHeaders.authorization === "<redacted>", JSON.stringify(redEntry && redEntry.reqHeaders).slice(0, 120));
+  check("session export masks secrets in bodies", Boolean(redEntry) && !redEntry.reqBody.includes("hunter2hunter2"), redEntry && redEntry.reqBody);
+  const rawSession = beaconLib.exportSession(false);
+  const rawEntry = rawSession.entries.find((e) => e.id === secretReplay.id);
+  check("unredacted export keeps values (opt-in)", Boolean(rawEntry) && rawEntry.reqHeaders.authorization.includes("super-secret-token"), JSON.stringify(rawEntry && rawEntry.reqHeaders).slice(0, 120));
+  check("loadSession refuses while capture is running", beaconLib.loadSession(redacted).ok === false);
+
   const beaconCleared = await invoke("beacon:clear");
   const afterClear = await invoke("beacon:list", 0);
   check("beacon clear empties the buffer", beaconCleared.ok === true && afterClear.rows.length === 0);
   check("beacon clear resets lifetime aggregates", afterClear.lifetime.transactions === 0 && afterClear.lifetime.tunnels === 0);
   const beaconStopped = await invoke("beacon:stop");
   check("beacon stops", beaconStopped.running === false && beaconStopped.systemProxyOn === false);
-  check("stopping clears the session timer", beaconStopped.sessionEndsAt === 0);
+
+  console.log("surge (load testing)");
+  // app.whenReady (where main.cjs configures the store) never runs under the stub — configure the
+  // same cached module instance the IPC handlers use, same established workaround as pulsar.cjs/
+  // beacon-ca.cjs above.
+  const surgeLib = require(path.join(__dirname, "..", "electron", "lib", "surge.cjs"));
+  surgeLib.configure({ dir: path.join(tmpDir, "surge") });
+  const histLib = require(path.join(__dirname, "..", "electron", "lib", "histogram.cjs"));
+
+  // Pure helpers first.
+  {
+    const h = histLib.createHistogram();
+    for (let i = 1; i <= 1000; i++) histLib.record(h, i);
+    const p50 = histLib.percentile(h, 50);
+    const p95 = histLib.percentile(h, 95);
+    const p99 = histLib.percentile(h, 99);
+    check("histogram percentiles land within tolerance of the true values (1..1000)", Math.abs(p50 - 500) <= 15 && Math.abs(p95 - 950) <= 15 && Math.abs(p99 - 990) <= 15, `p50=${p50} p95=${p95} p99=${p99}`);
+  }
+  const emptyHist = histLib.createHistogram();
+  check("empty histogram returns 0s, never NaN", histLib.percentile(emptyHist, 50) === 0 && histLib.mean(emptyHist) === 0);
+  const singleHist = histLib.createHistogram();
+  histLib.record(singleHist, 42);
+  check("single-value histogram returns that exact value for any percentile", histLib.percentile(singleHist, 1) === 42 && histLib.percentile(singleHist, 99) === 42);
+
+  check(
+    "surge clampConfig clamps both directions and defaults to a finite 30s run",
+    (() => {
+      const over = surgeLib.clampConfig({ vus: 999, durationSec: 999 }, { maxVUs: 10, maxDurationSec: 60 });
+      const under = surgeLib.clampConfig({ vus: 0 }, { maxVUs: 10, maxDurationSec: 60 });
+      const neither = surgeLib.clampConfig({ vus: 3 }, { maxVUs: 10, maxDurationSec: 60 });
+      const countOnly = surgeLib.clampConfig({ vus: 3, requestCount: 40 }, { maxVUs: 10, maxDurationSec: 60 });
+      return over.vus === 10 && over.durationSec === 60 && under.vus === 1 && neither.durationSec === 30 && countOnly.durationSec === 0 && countOnly.requestCount === 40;
+    })()
+  );
+  check(
+    "surge clampConfig treats iterations as a third stop mode (no implicit duration, floored at 1)",
+    (() => {
+      const iters = surgeLib.clampConfig({ vus: 5, iterations: 3 }, { maxVUs: 10, maxDurationSec: 60 });
+      const zero = surgeLib.clampConfig({ vus: 5, iterations: 0 }, { maxVUs: 10, maxDurationSec: 60 });
+      return iters.iterations === 3 && iters.durationSec === 0 && iters.requestCount === 0 && zero.iterations === 1;
+    })()
+  );
+  check(
+    "surge statusClassKey buckets by status class",
+    surgeLib.statusClassKey(200, false) === "2xx" &&
+      surgeLib.statusClassKey(404, false) === "4xx" &&
+      surgeLib.statusClassKey(503, false) === "5xx" &&
+      surgeLib.statusClassKey(0, true) === "err"
+  );
+  check("surge rampDelayFor spreads VU start times linearly across rampSec", surgeLib.rampDelayFor(0, 4, 8) === 0 && surgeLib.rampDelayFor(2, 4, 8) === 4000);
+
+  // Integration through the real IPC handlers + the smoke test's local echo server.
+  console.log("surge (load testing) — integration");
+  const surgeUploadPath = path.join(tmpDir, "surge-upload.txt");
+  fs.writeFileSync(surgeUploadPath, "surge file contents");
+  const surgeWs = await invoke("workspace:load");
+  surgeWs.collections.push({
+    id: "surge-col",
+    name: "Surge",
+    requests: [
+      { id: "surge-req", name: "Echo", method: "GET", url: `${base}/echo`, headers: [], query: [], bodyType: "none", auth: { type: "none" } },
+      {
+        id: "surge-multipart",
+        name: "Multipart",
+        method: "POST",
+        url: `${base}/echo`,
+        headers: [],
+        query: [],
+        bodyType: "multipart",
+        formData: [
+          { id: "f1", key: "note", kind: "text", value: "surge-multipart-field" },
+          { id: "f2", key: "upload", kind: "file", filePath: surgeUploadPath, fileName: "surge-upload.txt" }
+        ],
+        auth: { type: "none" }
+      },
+      { id: "surge-slow", name: "Slow", method: "GET", url: `${base}/slow`, headers: [], query: [], bodyType: "none", auth: { type: "none" } },
+      { id: "surge-timeout", name: "SlowWithTimeout", method: "GET", url: `${base}/slow`, headers: [], query: [], bodyType: "none", auth: { type: "none" }, settings: { timeoutMs: 300 } }
+    ]
+  });
+  await invoke("workspace:save", surgeWs);
+
+  const missingRequest = await invoke("surge:start", { collectionId: "surge-col", requestId: "no-such-request", vus: 1, requestCount: 1 });
+  check("surge:start rejects a missing request with a clear error", missingRequest.ok === false && /not found/i.test(missingRequest.error), JSON.stringify(missingRequest));
+
+  const waitForSurgeDone = async () => {
+    for (let i = 0; i < 150; i++) {
+      const s = await invoke("surge:status");
+      if (s && s.done) return s;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error("surge run did not finish in time");
+  };
+
+  const surgeRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-req", vus: 3, requestCount: 15 });
+  check("surge:start accepts a valid config and returns a runId", surgeRun.ok === true && typeof surgeRun.runId === "string", JSON.stringify(surgeRun));
+  check("a VU count under the safety ceiling is kept as-is", surgeRun.config.vus === 3, JSON.stringify(surgeRun.config));
+  const surgeDone = await waitForSurgeDone();
+  check("surge run completes the exact configured request count", surgeDone.requestsCompleted === 15 && surgeDone.requestsSent === 15, JSON.stringify(surgeDone).slice(0, 200));
+  check("surge run reports zero errors against a healthy local target", surgeDone.errors === 0 && surgeDone.statusCounts["2xx"] === 15, JSON.stringify(surgeDone.statusCounts));
+  check("surge run reports sane, non-negative latency stats", Number.isFinite(surgeDone.latency.p50) && surgeDone.latency.p50 >= 0 && surgeDone.latency.max >= surgeDone.latency.min);
+  check("surge run stopReason is 'count' (hit the request cap, not the duration)", surgeDone.stopReason === "count", surgeDone.stopReason);
+  check("surge run bounds its time series (not one point per request)", surgeDone.series.length <= 400);
+
+  // Iterations mode: a PER-VU loop count, so the total is exactly vus x iterations (unlike
+  // requestCount, which is one shared budget the fastest VUs eat unevenly).
+  const iterRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-req", vus: 3, iterations: 4 });
+  check("surge:start accepts an iterations-per-VU config", iterRun.ok === true && iterRun.config.iterations === 4, JSON.stringify(iterRun.config));
+  const iterDone = await waitForSurgeDone();
+  check("surge iterations run fires exactly vus x iterations requests", iterDone.requestsSent === 12 && iterDone.requestsCompleted === 12, JSON.stringify(iterDone).slice(0, 200));
+  check("surge iterations run stopReason is 'iterations'", iterDone.stopReason === "iterations", iterDone.stopReason);
+
+  // The point of iterations:1 — one simultaneous wave. Proven against the 3s /slow endpoint rather
+  // than by timing: half a second in, all 3 requests must already be SENT and still IN FLIGHT. A
+  // sequential engine would show 1 sent and be 2 responses away from the others.
+  const waveRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-slow", vus: 3, iterations: 1 });
+  check("surge:start begins a single-wave run", waveRun.ok === true, JSON.stringify(waveRun));
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const waveMid = await invoke("surge:status");
+  check(
+    "iterations:1 fires every VU's request at the same time, not one after another",
+    Boolean(waveMid) && waveMid.requestsSent === 3 && waveMid.requestsInFlight === 3 && waveMid.requestsCompleted === 0,
+    JSON.stringify(waveMid && { sent: waveMid.requestsSent, inFlight: waveMid.requestsInFlight, completed: waveMid.requestsCompleted })
+  );
+  const waveDone = await waitForSurgeDone();
+  check(
+    "a single wave stops after one request per VU instead of looping",
+    waveDone.requestsSent === 3 && waveDone.requestsCompleted === 3 && waveDone.stopReason === "iterations",
+    JSON.stringify({ sent: waveDone.requestsSent, completed: waveDone.requestsCompleted, stopReason: waveDone.stopReason })
+  );
+
+  // Multipart: the file is read and the FormData built ONCE by the surge:start handler (see the
+  // comment in electron/main.cjs), then that same FormData is reused across every fire — proves
+  // both that Surge accepts multipart requests now, and that reuse actually serializes correctly
+  // (not just "got a 200"): inspect the real bytes the echo server received.
+  const multipartRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-multipart", vus: 1, requestCount: 1 });
+  check("surge:start accepts a multipart/form-data request", multipartRun.ok === true, JSON.stringify(multipartRun));
+  const multipartDone = await waitForSurgeDone();
+  check("surge multipart run completes with no errors", multipartDone.errors === 0 && multipartDone.statusCounts["2xx"] === 1, JSON.stringify(multipartDone.statusCounts));
+  check(
+    "surge multipart run sent a real multipart/form-data Content-Type with a boundary",
+    /^multipart\/form-data;.*boundary=/i.test(lastEchoHeaders?.["content-type"] || ""),
+    lastEchoHeaders?.["content-type"]
+  );
+  check(
+    "surge multipart run's body carries the resolved text field and the uploaded file's actual bytes",
+    Boolean(lastEchoBody) && lastEchoBody.includes("surge-multipart-field") && lastEchoBody.includes("surge file contents") && lastEchoBody.includes("surge-upload.txt"),
+    lastEchoBody?.slice(0, 300)
+  );
+
+  const overCapRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-req", vus: 999999, requestCount: 5 });
+  check("an oversized VU request is clamped to the safety ceiling, not rejected", overCapRun.ok === true && overCapRun.config.vus === 500, JSON.stringify(overCapRun.config));
+  await waitForSurgeDone();
+
+  // Concurrency guard + manual stop: start a run against a slow endpoint with no per-request
+  // timeout, confirm a second start is rejected while it's active, then stop it and confirm the
+  // abort itself isn't counted as an error.
+  const slowRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-slow", vus: 1, requestCount: 1 });
+  check("surge:start begins a run against a slow endpoint", slowRun.ok === true, JSON.stringify(slowRun));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const midRunStatus = await invoke("surge:status");
+  check("surge run is reported as running while a request is in flight", Boolean(midRunStatus) && midRunStatus.running === true, JSON.stringify(midRunStatus));
+  const concurrentRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-req", vus: 1, requestCount: 1 });
+  check("a second surge:start while one is active is rejected", concurrentRun.ok === false, JSON.stringify(concurrentRun));
+  await invoke("surge:stop");
+  const stoppedStatus = await waitForSurgeDone();
+  check(
+    "manual stop mid-run records stopReason 'manual' with no false-positive errors",
+    stoppedStatus.stopReason === "manual" && stoppedStatus.errors === 0,
+    JSON.stringify({ stopReason: stoppedStatus.stopReason, errors: stoppedStatus.errors })
+  );
+
+  // Per-request timeout: the target takes 3s to respond but the request's own timeoutMs is 300ms —
+  // the run must finish quickly (not hang until some outer deadline) and record the timeout as an
+  // error, not leave it in flight forever.
+  const timeoutStart = Date.now();
+  const timeoutRun = await invoke("surge:start", { collectionId: "surge-col", requestId: "surge-timeout", vus: 1, requestCount: 1 });
+  check("surge:start begins a per-request-timeout run", timeoutRun.ok === true, JSON.stringify(timeoutRun));
+  const timeoutDone = await waitForSurgeDone();
+  const timeoutWallMs = Date.now() - timeoutStart;
+  check(
+    "a per-request timeout is recorded as an error and the run finishes quickly (not hung until the 3s server delay)",
+    timeoutDone.requestsCompleted === 1 && timeoutDone.errors === 1 && timeoutDone.statusCounts.err === 1 && timeoutWallMs < 2500,
+    JSON.stringify({ ...timeoutDone.statusCounts, wallMs: timeoutWallMs })
+  );
+
+  const surgeHistory = await invoke("surge:history");
+  check(
+    "surge:history returns a persisted record per completed run (not per request)",
+    Array.isArray(surgeHistory) && surgeHistory.length >= 4 && surgeHistory.every((r) => typeof r.runId === "string" && typeof r.config === "object"),
+    `count=${surgeHistory.length}`
+  );
+  const namedRun = surgeHistory.find((r) => r.requestName === "Echo");
+  check("a persisted run summary carries the request's name/method/url", Boolean(namedRun) && namedRun.requestMethod === "GET" && namedRun.requestUrl.includes("/echo"), JSON.stringify(namedRun));
+  const clearedSurgeHistory = await invoke("surge:clearHistory");
+  check("surge:clearHistory empties the store", clearedSurgeHistory.ok === true && (await invoke("surge:history")).length === 0);
+
+  // .otc report import: merging a shared report into this machine's history. The file is parsed in
+  // the renderer (src/lib/surge-report.ts, unit-tested); what's checked here is the store side —
+  // that imported runs persist, are stamped, and can't pile up duplicates on a repeat import.
+  const importedRun = {
+    runId: "imported-run-1",
+    ts: Date.now() - 60_000,
+    config: { vus: 4, durationSec: 0, requestCount: 0, iterations: 1, rampSec: 0 },
+    durationMs: 500,
+    requestsSent: 4,
+    requestsCompleted: 4,
+    errors: 0,
+    bytesReceived: 128,
+    avgRps: 8,
+    latency: { p50: 100, p90: 200, p95: 220, p99: 300, min: 80, max: 320, avg: 130 },
+    latencyHistogram: { edges: [10, 100], buckets: [0, 2, 2] },
+    statusCounts: { "2xx": 4, "3xx": 0, "4xx": 0, "5xx": 0, err: 0 },
+    series: [{ t: 0, rps: 8, p95: 220, errors: 0 }],
+    stopReason: "iterations",
+    requestId: "surge-req",
+    requestName: "Echo (shared)",
+    requestMethod: "GET",
+    requestUrl: `${base}/echo`
+  };
+  const firstImport = await invoke("surge:importRuns", { runs: [importedRun], source: "shared-report.otc" });
+  check("surge:importRuns merges a shared report's runs into history", firstImport.ok === true && firstImport.added === 1, JSON.stringify(firstImport));
+  const afterImport = await invoke("surge:history", 50);
+  const storedImport = afterImport.find((r) => r.runId === "imported-run-1");
+  check(
+    "an imported run is persisted and stamped with its source (so it's never used as your own baseline)",
+    Boolean(storedImport) && Boolean(storedImport.imported) && storedImport.imported.from === "shared-report.otc" && storedImport.requestName === "Echo (shared)",
+    JSON.stringify(storedImport && storedImport.imported)
+  );
+  const secondImport = await invoke("surge:importRuns", { runs: [importedRun], source: "shared-report.otc" });
+  check(
+    "re-importing the same report adds nothing instead of duplicating it",
+    secondImport.ok === true && secondImport.added === 0 && secondImport.skipped === 1,
+    JSON.stringify(secondImport)
+  );
+  const afterSecond = await invoke("surge:history", 50);
+  check("history holds exactly one copy of the imported run", afterSecond.filter((r) => r.runId === "imported-run-1").length === 1);
+  const emptyImport = await invoke("surge:importRuns", { runs: [{ nope: true }] });
+  check("surge:importRuns refuses entries with no run identity", emptyImport.ok === false && /no readable runs/i.test(emptyImport.error), JSON.stringify(emptyImport));
+  await invoke("surge:clearHistory");
+
+  const surgeCaps = await invoke("surge:caps");
+  check("surge:caps reports the fixed safety ceiling (500 VUs / 10 min)", surgeCaps.maxVUs === 500 && surgeCaps.maxDurationSec === 600, JSON.stringify(surgeCaps));
 
   console.log("beacon HTTPS-decryption CA");
   // Configure the CA (no safeStorage in the stub → it falls back to obfuscated-at-rest; the
@@ -352,6 +958,23 @@ async function main() {
   check("upstream verification preserved (bogus host errors, not bypassed)", Boolean(decRow) && decRow.ok === false);
   const decStopped = await invoke("beacon:stop");
   check("beacon (decrypt) stops cleanly", decStopped.running === false && decStopped.decrypt === false);
+
+  // ---- Phase 4: device capture (opt-in LAN binding + cert-download endpoint) ----
+  const lanStart = await invoke("beacon:start", { useSystemProxy: false, lan: true });
+  check("device capture binds LAN + reports state", lanStart.running === true && lanStart.lan === true, JSON.stringify({ lan: lanStart.lan, addr: lanStart.lanAddress }));
+  const certDl = await new Promise((resolve) => {
+    http
+      .get({ host: "127.0.0.1", port: lanStart.port, path: "/cert" }, (res) => {
+        let b = "";
+        res.on("data", (c) => (b += c));
+        res.on("end", () => resolve({ status: res.statusCode, ct: res.headers["content-type"] || "", body: b }));
+      })
+      .on("error", () => resolve({ status: 0, ct: "", body: "" }));
+  });
+  check("cert endpoint serves the public CA for device install", certDl.status === 200 && /x509/.test(certDl.ct) && certDl.body.includes("BEGIN CERTIFICATE"), JSON.stringify({ s: certDl.status, ct: certDl.ct }));
+  check("cert endpoint never exposes the private key", !certDl.body.includes("PRIVATE KEY"));
+  const lanStopped = await invoke("beacon:stop");
+  check("device capture reverts to loopback on stop", lanStopped.lan === false);
 
   console.log("beacon AIA intermediate fetching (incomplete-chain repair)");
   // Build root -> intermediate -> leaf, then serve the intermediate over HTTP at the leaf's AIA
@@ -591,6 +1214,51 @@ async function main() {
   check("missing file rejected", missingSwitch.ok === false, JSON.stringify(missingSwitch));
   const backToDefault = await invoke("workspace:switch", info.defaultFile);
   check("switch back to default workspace", backToDefault.ok === true, JSON.stringify(backToDefault).slice(0, 120));
+
+  console.log("integrated terminal");
+  const shellInfo = await invoke("terminal:shells");
+  check("terminal:shells lists at least one shell", shellInfo.ok === true && shellInfo.shells.length > 0, JSON.stringify(shellInfo.shells));
+  check("terminal:shells reports a default shell and cwd", typeof shellInfo.defaultShellId === "string" && typeof shellInfo.defaultCwd === "string");
+  // Prefer cmd on Windows (fast startup, predictable echo); default shell elsewhere.
+  const smokeShell = process.platform === "win32" ? "cmd" : shellInfo.defaultShellId;
+  const term = await invoke("terminal:create", { shellId: smokeShell, cols: 100, rows: 30 });
+  check("terminal:create starts a PTY session", term.ok === true && typeof (term.session || {}).id === "string", JSON.stringify(term).slice(0, 160));
+  if (term.ok) {
+    const termId = term.session.id;
+    // Two lines: set a variable, then echo a transformed marker. The typed input only ever
+    // contains "mark-%MARK%" / "mark-${MARK}" — seeing "mark-12321" in the buffer proves the
+    // shell actually executed the command (not just echoed our keystrokes back).
+    if (process.platform === "win32") {
+      invoke("terminal:input", termId, "set MARK=12321\r");
+      invoke("terminal:input", termId, "echo mark-%MARK%\r");
+    } else {
+      invoke("terminal:input", termId, "MARK=12321\n");
+      invoke("terminal:input", termId, 'echo "mark-${MARK}"\n');
+    }
+    let sawOutput = false;
+    for (let attempt = 0; attempt < 100 && !sawOutput; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const buf = await invoke("terminal:buffer", termId);
+      sawOutput = buf.ok === true && buf.data.includes("mark-12321");
+    }
+    check("PTY executes commands and streams output back", sawOutput);
+    const resized = await invoke("terminal:resize", termId, 120, 40);
+    check("terminal:resize applies", resized.ok === true);
+    const listed = await invoke("terminal:list");
+    check("terminal:list shows the live session", listed.ok === true && listed.sessions.some((s) => s.id === termId && !s.exited));
+    const killed = await invoke("terminal:kill", termId);
+    const listedAfter = await invoke("terminal:list");
+    check("terminal:kill removes the session", killed.ok === true && !listedAfter.sessions.some((s) => s.id === termId));
+  }
+  const badTermWrite = (() => {
+    try {
+      invoke("terminal:input", "no-such-session", "echo hi\r");
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  check("terminal:input to a dead session is a safe no-op", badTermWrite);
 
   await new Promise((resolve) => echo.close(resolve));
   fs.rmSync(tmpDir, { recursive: true, force: true });

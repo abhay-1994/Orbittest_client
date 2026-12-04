@@ -15,6 +15,8 @@ const report: RunReport = {
       name: "Get User",
       method: "GET",
       url: "https://x/users/1",
+      collection: "Smoke",
+      folder: "Users",
       iteration: 1,
       status: 200,
       ok: true,
@@ -42,8 +44,26 @@ describe("junitReport", () => {
   it("emits well-formed counts and a failure element with escaped text", () => {
     const xml = junitReport(report);
     expect(xml).toContain('<testsuites tests="2" failures="1" errors="0"');
-    expect(xml).toContain('<testcase classname="GET Get User" name="status is 200" time="0"/>');
+    expect(xml).toContain('<testcase classname="Smoke/Users/Get User" name="status is 200" time="0"/>');
     expect(xml).toContain("<failure message=\"expected 200 to be 500\"/>");
+  });
+
+  it("uses the Collection/Folder/Request path as classname, omitting a missing folder", () => {
+    const xml = junitReport({
+      ...report,
+      requests: [{ ...report.requests[0], folder: undefined }]
+    });
+    expect(xml).toContain('classname="Smoke/Get User"');
+    expect(xml).not.toContain("GET Get User"); // method is no longer part of the identity
+  });
+
+  it("suffixes the iteration onto the classname only for multi-iteration runs", () => {
+    const xml = junitReport({
+      ...report,
+      iterations: 3,
+      requests: [{ ...report.requests[0], iteration: 2 }]
+    });
+    expect(xml).toContain('classname="Smoke/Users/Get User #2"');
   });
 
   it("escapes XML-special characters", () => {

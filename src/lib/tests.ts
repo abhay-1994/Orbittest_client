@@ -14,12 +14,20 @@ export type TestResult = {
   error?: string;
 };
 
+/** The scopes a script write can persist to (local never persists). */
+export type PersistScope = "environment" | "collection" | "global";
+
 /** Variables written by a script, bucketed by the scope they target. */
 export type ScopedWrites = {
   local: Record<string, string>;
   environment: Record<string, string>;
   collection: Record<string, string>;
   global: Record<string, string>;
+  /**
+   * Keys the script explicitly marked secret via `ot.setEnvVar(k, v, { secret: true })`
+   * (and the collection/global equivalents). Optional so older result shapes stay valid.
+   */
+  secrets?: Record<PersistScope, string[]>;
 };
 
 export type TestRun = {
@@ -37,7 +45,14 @@ export type PreRunResult = {
 };
 
 export function emptyWrites(): ScopedWrites {
-  return { local: {}, environment: {}, collection: {}, global: {} };
+  return { local: {}, environment: {}, collection: {}, global: {}, secrets: { environment: [], collection: [], global: [] } };
+}
+
+/** Union the explicit secret marks of several script runs for one persisted scope. */
+export function secretKeysFor(scope: PersistScope, ...runs: Array<ScopedWrites | undefined>): Set<string> {
+  const out = new Set<string>();
+  for (const run of runs) for (const key of run?.secrets?.[scope] || []) out.add(key);
+  return out;
 }
 
 /** Flatten scoped writes into one map with local > environment > collection > global. */

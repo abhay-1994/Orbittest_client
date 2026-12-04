@@ -30,9 +30,10 @@ const net = require("node:net");
 const tls = require("node:tls");
 const zlib = require("node:zlib");
 const crypto = require("node:crypto");
+const os = require("node:os");
 const { URL } = require("node:url");
 const ca = require("./beacon-ca.cjs");
-const { scanSecrets } = require("./secrets.cjs");
+const { scanSecrets, maskSecrets } = require("./secrets.cjs");
 
 // MIME families considered "compressible text" — used to flag large, uncompressed responses.
 const TEXTUAL_MIME = /(json|javascript|ecmascript|text\/|xml|svg|x-www-form-urlencoded|html|css)/i;
@@ -76,7 +77,23 @@ let decryptHosts = [];
 // (the safe choice). The user can turn it off for a host whose chain Node can't build — e.g. a
 // server that omits intermediates, or traffic already re-signed by antivirus / a corporate proxy.
 let verifyUpstream = true;
+// Device-capture mode: when ON, the proxy binds to all interfaces (0.0.0.0) so a phone on the same
+// network can route through it. OFF by default — the proxy is loopback-only unless explicitly opted
+// in, and it always reverts to loopback on stop. This is the single deliberate exception to the
+// "localhost only" guarantee, gated behind an explicit toggle + UI warning.
+let lanEnabled = false;
 let state = { running: false, port: null, error: null, decrypt: false };
+
+// First non-internal IPv4 address of this machine, for the device-capture QR/URL. null if offline.
+function lanAddress() {
+  const ifaces = os.networkInterfaces();
+  for (const name of Object.keys(ifaces)) {
+    for (const net_ of ifaces[name] || []) {
+      if (net_.family === "IPv4" && !net_.internal) return net_.address;
+    }
+  }
+  return null;
+}
 let entries = [];
 let seq = 0;
 let counters = { http: 0, tunnels: 0, decrypted: 0, bytesIn: 0, bytesOut: 0, startedAt: 0 };
@@ -101,6 +118,231 @@ function freshLifetime() {
   };
 }
 let lifetime = freshLifetime();
+
+// ---------- Breakpoints (intercept & edit) ----------
+//
+// When enabled, a request matching a rule is PAUSED: the proxy buffers it, emits a `beacon:breakpoint`
+// event to the renderer, and waits for the user to edit & continue (or abort). Per-request model —
+// only matched exchanges pause; everything else keeps streaming, so the machine's network never
+// freezes. A safety hold timeout auto-continues a forgotten breakpoint so a client can't hang forever.
+let breakpointsEnabled = false;
+let breakpointRules = []; // { id, enabled, host, method, urlContains, stage: "request"|"response"|"both" }
+let breakpointHoldMs = 5 * 60 * 1000; // auto-continue after this long with no decision (anti-hang)
+let emit = null; // set by main: (channel, payload) => webContents.send(channel, payload)
+const pendingBreaks = new Map(); // id -> { resolve, info, timer }
+let bpSeq = 0;
+
+function setEmitter(fn) {
+  emit = typeof fn === "function" ? fn : null;
+}
+
+function normalizeRule(rule) {
+  const stage = ["request", "response", "both"].includes(rule?.stage) ? rule.stage : "request";
+  return {
+    id: String(rule?.id || `r_${Math.random().toString(36).slice(2)}`),
+    enabled: rule?.enabled !== false,
+    host: String(rule?.host || "").trim().toLowerCase(),
+    method: String(rule?.method || "").trim().toUpperCase(),
+    urlContains: String(rule?.urlContains || "").trim(),
+    stage
+  };
+}
+
+function ruleMatches(rule, req) {
+  if (rule.host) {
+    const h = String(req.host || "").toLowerCase();
+    const ok = rule.host.includes("*") ? hostMatchesPattern(h, rule.host) : h.includes(rule.host);
+    if (!ok) return false;
+  }
+  if (rule.method && rule.method !== String(req.method || "").toUpperCase()) return false;
+  if (rule.urlContains && !String(req.url || "").toLowerCase().includes(rule.urlContains.toLowerCase())) return false;
+  return true;
+}
+
+// Does any enabled rule for this stage match the request attributes? Both stages match on the
+// SAME request attributes (host/method/url), so we can decide up front whether to buffer.
+function matchBreakpoint(stage, req) {
+  if (!breakpointsEnabled || !breakpointRules.length) return false;
+  return breakpointRules.some(
+    (r) => r.enabled && (r.stage === stage || r.stage === "both") && ruleMatches(r, req)
+  );
+}
+
+// Pause: register a pending breakpoint, push it to the renderer, and resolve when the user decides
+// (or when the hold timeout fires — fail-open to "continue" so traffic never wedges).
+function awaitDecision(info) {
+  return new Promise((resolve) => {
+    const id = `bp_${++bpSeq}_${Date.now()}`;
+    const timer = setTimeout(() => {
+      if (pendingBreaks.has(id)) {
+        pendingBreaks.delete(id);
+        resolve({ action: "continue" });
+      }
+    }, breakpointHoldMs);
+    timer.unref?.();
+    pendingBreaks.set(id, { resolve, info, timer });
+    if (emit) emit("beacon:breakpoint", { id, ...info });
+  });
+}
+
+// Renderer's verdict for a paused exchange. decision = { action:"continue"|"abort", method?, url?,
+// reqHeaders?, reqBody?, status?, resHeaders?, resBody? }.
+function resolveBreakpoint(id, decision) {
+  const p = pendingBreaks.get(String(id || ""));
+  if (!p) return { ok: false, error: "No such breakpoint (it may have already continued)." };
+  clearTimeout(p.timer);
+  pendingBreaks.delete(String(id));
+  p.resolve(decision && typeof decision === "object" ? decision : { action: "continue" });
+  return { ok: true };
+}
+
+// Release every paused exchange with one verdict (used on disable/stop so nothing hangs).
+function flushPending(action) {
+  for (const [, p] of pendingBreaks) {
+    clearTimeout(p.timer);
+    p.resolve({ action });
+  }
+  pendingBreaks.clear();
+}
+
+function pendingList() {
+  return [...pendingBreaks.entries()].map(([id, p]) => ({ id, ...p.info }));
+}
+
+function setBreakpointsEnabled(on) {
+  breakpointsEnabled = Boolean(on);
+  if (!breakpointsEnabled) flushPending("continue"); // turning the feature off releases held traffic
+  return getState();
+}
+
+function setBreakpointRules(list) {
+  breakpointRules = (Array.isArray(list) ? list : []).slice(0, 100).map(normalizeRule);
+  return getState();
+}
+
+// ---------- Chaos Mode (fault injection) ----------
+//
+// Optional fault injection: a rule can inject latency, force an error status, drop the
+// connection, or corrupt/truncate a response body for traffic matching it — so a user can verify
+// their own client handles real-world failure modes without a separate tool (Toxiproxy/Chaos
+// Monkey). Off by default and NEVER auto-resumes across a restart: only rule DEFINITIONS persist
+// (electron/main.cjs), the enabled flag always starts false (see setChaosEnabled).
+//
+// Chaos rules reuse breakpoints' matching primitive (ruleMatches) but different precedence: a
+// breakpoint match always wins over chaos for a given exchange (checked first at the onRequest/
+// onDecryptedRequest call sites), and among chaos rules the FIRST enabled match in array order wins
+// (only one fault can sensibly apply to one exchange) — unlike breakpoints' "any rule matches" OR.
+let chaosEnabled = false; // never persisted; always false on process start (safety)
+let chaosRules = []; // { id, enabled, host, method, urlContains, probabilityPct, action }
+
+const CHAOS_ACTION_TYPES = new Set(["latency", "error", "drop", "corrupt"]);
+
+function clampNum(v, min, max, dflt) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return dflt;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function normalizeChaosAction(action) {
+  const type = CHAOS_ACTION_TYPES.has(action?.type) ? action.type : "latency";
+  if (type === "latency") {
+    return { type, delayMs: clampNum(action?.delayMs, 0, 60000, 1000), jitterMs: clampNum(action?.jitterMs, 0, 60000, 0) };
+  }
+  if (type === "error") {
+    return {
+      type,
+      status: clampNum(action?.status, 100, 599, 500),
+      body: typeof action?.body === "string" ? action.body.slice(0, 64 * 1024) : ""
+    };
+  }
+  if (type === "corrupt") {
+    const mode = action?.mode === "flip" ? "flip" : "truncate";
+    return { type, mode, bytes: clampNum(action?.bytes, 0, MAX_BODY_CAP, 32), percent: clampNum(action?.percent, 0, 100, 10) };
+  }
+  return { type: "drop" };
+}
+
+function normalizeChaosRule(rule) {
+  return {
+    id: String(rule?.id || `c_${Math.random().toString(36).slice(2)}`),
+    enabled: rule?.enabled !== false,
+    host: String(rule?.host || "").trim().toLowerCase(),
+    method: String(rule?.method || "").trim().toUpperCase(),
+    urlContains: String(rule?.urlContains || "").trim(),
+    probabilityPct: clampNum(rule?.probabilityPct, 0, 100, 100),
+    action: normalizeChaosAction(rule?.action)
+  };
+}
+
+function setChaosEnabled(on) {
+  chaosEnabled = Boolean(on);
+  return getState();
+}
+
+function setChaosRules(list) {
+  chaosRules = (Array.isArray(list) ? list : []).slice(0, 100).map(normalizeChaosRule);
+  return getState();
+}
+
+// First enabled, structurally-matching rule wins (array order = priority).
+function matchChaosRule(req) {
+  if (!chaosEnabled || !chaosRules.length) return null;
+  for (const r of chaosRules) {
+    if (r.enabled && ruleMatches(r, req)) return r;
+  }
+  return null;
+}
+
+// Structural match + probability roll, so intermittent/partial failure can be simulated (real chaos
+// tools apply faults probabilistically, not "always break this endpoint"). `randFn` is injectable
+// so tests can be deterministic.
+function rollChaos(req, randFn = Math.random) {
+  const rule = matchChaosRule(req);
+  if (!rule) return null;
+  if (rule.probabilityPct >= 100) return rule;
+  if (rule.probabilityPct <= 0) return null;
+  return randFn() * 100 < rule.probabilityPct ? rule : null;
+}
+
+function truncateBody(buf, bytes) {
+  if (!buf || !buf.length) return Buffer.alloc(0);
+  return buf.subarray(0, Math.max(0, Math.min(bytes, buf.length)));
+}
+
+function flipBytes(buf, percent, randFn = Math.random) {
+  if (!buf || !buf.length || percent <= 0) return Buffer.from(buf || []);
+  const out = Buffer.from(buf);
+  const count = Math.max(1, Math.round((out.length * percent) / 100));
+  for (let i = 0; i < count; i++) {
+    const idx = Math.floor(randFn() * out.length);
+    out[idx] = out[idx] ^ 0xff;
+  }
+  return out;
+}
+
+function jitteredDelay(delayMs, jitterMs, randFn = Math.random) {
+  if (!jitterMs) return Math.max(0, delayMs);
+  return Math.max(0, Math.round(delayMs + (randFn() * 2 - 1) * jitterMs));
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// The buffered pipeline always hands us an already-DECODED body (sendUpstreamBuffered decompresses
+// gzip/br/deflate before we ever see it — same convention forwardCaptureBuffered's write-back step
+// already relies on), so the stale content-encoding/content-length from upstream no longer describe
+// what we're about to send. Strip both; Node computes a correct fresh Content-Length from the actual
+// buffer passed to .end() as long as neither header is set.
+function stripContentHeaders(headers) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    const lk = k.toLowerCase();
+    if (lk === "content-encoding" || lk === "content-length") continue;
+    out[k] = v;
+  }
+  return out;
+}
 
 function statusClassKey(entry) {
   if (entry.error || !entry.status) return "err";
@@ -386,6 +628,11 @@ function summarize(entry) {
     ok: entry.ok,
     tunnel: entry.tunnel,
     decrypted: Boolean(entry.decrypted),
+    replayed: Boolean(entry.replayed),
+    breakpointed: Boolean(entry.breakpointed),
+    chaos: entry.chaos || null,
+    ws: Boolean(entry.ws),
+    wsMessages: entry.ws ? entry.messages.length : 0,
     mime: entry.mime,
     durationMs: entry.durationMs,
     resBytes: entry.resBytes,
@@ -443,6 +690,221 @@ function decodeBody(buffer, encoding) {
     // Compressed copy was truncated (body exceeded the cap) or unknown encoding — show raw bytes.
     return buffer.toString("utf8");
   }
+}
+
+// ---------- WebSocket capture ----------
+//
+// WebSocket upgrades arrive as an HTTP request carrying `Upgrade: websocket`. The proxy relays the
+// handshake to the upstream and then pipes the two sockets together UNCHANGED — we never modify or
+// block the stream, so a parser bug can't break the connection. We additionally *sniff* a copy of
+// each direction to decode frames for the capture timeline (best-effort; if parsing ever desyncs or
+// a message exceeds the cap, we stop recording for that connection but keep piping).
+const WS_MSG_CAP = 500; // most-recent decoded messages kept per connection
+const WS_SNIFF_CAP = 2 * 1024 * 1024; // stop sniffing a direction whose buffer grows beyond this
+
+const WS_OPCODE = { 0x0: "continuation", 0x1: "text", 0x2: "binary", 0x8: "close", 0x9: "ping", 0xa: "pong" };
+
+// Decode as many complete WebSocket frames as possible from `buf`. Returns the decoded messages and
+// the unparsed remainder (an incomplete trailing frame). Pure + unit-tested. Handles client masking,
+// 7/16/64-bit lengths. Control frames are returned too (so close/ping/pong show in the log).
+function parseWsFrames(buf) {
+  const messages = [];
+  let offset = 0;
+  while (offset + 2 <= buf.length) {
+    const b1 = buf[offset + 1];
+    const opcode = buf[offset] & 0x0f;
+    const masked = (b1 & 0x80) !== 0;
+    let len = b1 & 0x7f;
+    let p = offset + 2;
+    if (len === 126) {
+      if (p + 2 > buf.length) break;
+      len = buf.readUInt16BE(p);
+      p += 2;
+    } else if (len === 127) {
+      if (p + 8 > buf.length) break;
+      const big = buf.readBigUInt64BE(p);
+      p += 8;
+      if (big > BigInt(Number.MAX_SAFE_INTEGER)) return { messages, rest: buf.subarray(offset), overflow: true };
+      len = Number(big);
+    }
+    let maskKey = null;
+    if (masked) {
+      if (p + 4 > buf.length) break;
+      maskKey = buf.subarray(p, p + 4);
+      p += 4;
+    }
+    if (p + len > buf.length) break; // payload not fully arrived yet
+    let payload = buf.subarray(p, p + len);
+    if (masked && maskKey) {
+      const out = Buffer.allocUnsafe(payload.length);
+      for (let i = 0; i < payload.length; i++) out[i] = payload[i] ^ maskKey[i & 3];
+      payload = out;
+    }
+    messages.push({ opcode, kind: WS_OPCODE[opcode] || `op${opcode}`, payload });
+    offset = p + len;
+  }
+  return { messages, rest: buf.subarray(offset) };
+}
+
+// Serialize a header bag back into raw HTTP header lines for the upstream handshake. Unlike normal
+// forwarding we KEEP Upgrade/Connection (they're required for the handshake) but drop proxy-* ones.
+function wsHandshakeHeaders(headers) {
+  const lines = [];
+  for (const [key, value] of Object.entries(headers || {})) {
+    const lower = key.toLowerCase();
+    if (lower === "proxy-connection" || lower === "proxy-authorization") continue;
+    if (/[\r\n]/.test(key) || /[\r\n]/.test(String(value))) continue;
+    lines.push(`${key}: ${value}`);
+  }
+  return lines.join("\r\n");
+}
+
+function makeWsEntry({ scheme, host, displayHost, reqPath, url, decrypted, reqHeaders }) {
+  const startedAt = Date.now();
+  const entry = {
+    id: `ws_${seq + 1}_${startedAt}`,
+    ts: startedAt,
+    tunnel: false,
+    ws: true,
+    decrypted: Boolean(decrypted),
+    method: "WS",
+    scheme,
+    host: displayHost,
+    path: reqPath || "/",
+    url,
+    status: 101,
+    ok: true,
+    durationMs: 0,
+    mime: "websocket",
+    reqHeaders: reqHeaders || {},
+    resHeaders: {},
+    reqBody: "",
+    resBody: "",
+    reqTruncated: false,
+    resTruncated: false,
+    reqBytes: 0,
+    resBytes: 0,
+    messages: []
+  };
+  pushEntry(entry);
+  return entry;
+}
+
+// Sniff one direction of a WS connection, decoding frames into entry.messages (bounded).
+function makeWsSniffer(entry, dir) {
+  let acc = Buffer.alloc(0);
+  let stopped = false;
+  return (chunk) => {
+    if (dir === "up") entry.reqBytes += chunk.length;
+    else entry.resBytes += chunk.length;
+    if (stopped) return;
+    acc = acc.length ? Buffer.concat([acc, chunk]) : chunk;
+    if (acc.length > WS_SNIFF_CAP) {
+      stopped = true; // runaway/huge frame — stop decoding, keep piping
+      acc = Buffer.alloc(0);
+      return;
+    }
+    let parsed;
+    try {
+      parsed = parseWsFrames(acc);
+    } catch {
+      stopped = true;
+      return;
+    }
+    if (parsed.overflow) {
+      stopped = true;
+      return;
+    }
+    acc = parsed.rest;
+    for (const msg of parsed.messages) {
+      if (entry.messages.length >= WS_MSG_CAP) entry.messages.shift();
+      const isText = msg.opcode === 0x1;
+      entry.messages.push({
+        dir,
+        kind: msg.kind,
+        ts: Date.now(),
+        bytes: msg.payload.length,
+        text: isText ? msg.payload.toString("utf8").slice(0, 64 * 1024) : msg.kind === "close" || msg.kind === "ping" || msg.kind === "pong" ? msg.payload.toString("utf8").slice(0, 256) : `[binary ${msg.payload.length} bytes]`
+      });
+      entry.durationMs = Date.now() - entry.ts;
+    }
+  };
+}
+
+function onUpgrade(req, clientSocket, head) {
+  const upgrade = String(req.headers.upgrade || "").toLowerCase();
+  if (upgrade !== "websocket") {
+    clientSocket.destroy();
+    return;
+  }
+  clientSocket.on("error", () => {});
+  // Resolve target: forward-proxy form carries an absolute ws/http URL; the decrypted leg is
+  // origin-form (host from SNI/Host). Decryption is detected by the absence of an absolute URL.
+  let scheme;
+  let host;
+  let port;
+  let reqPath;
+  let displayHost;
+  let decrypted = false;
+  if (/^https?:\/\//i.test(req.url || "")) {
+    let target;
+    try {
+      target = new URL(req.url);
+    } catch {
+      clientSocket.destroy();
+      return;
+    }
+    scheme = "ws";
+    host = target.hostname;
+    port = Number(target.port) || 80;
+    reqPath = `${target.pathname}${target.search}` || "/";
+    displayHost = target.host;
+  } else {
+    decrypted = true;
+    scheme = "wss";
+    const sni = clientSocket.servername || req.socket.servername || "";
+    const hostHeader = req.headers.host || sni;
+    const colon = hostHeader.lastIndexOf(":");
+    port = colon > 0 ? parseInt(hostHeader.slice(colon + 1), 10) || 443 : 443;
+    host = sni || (colon > 0 ? hostHeader.slice(0, colon) : hostHeader);
+    reqPath = req.url || "/";
+    displayHost = hostHeader || host;
+  }
+
+  const url = `${scheme}://${displayHost}${reqPath}`;
+  const entry = makeWsEntry({ scheme, host, displayHost, reqPath, url, decrypted, reqHeaders: filterHeaders(req.headers) });
+
+  const connectOpts = { host, port };
+  const transport = scheme === "wss" ? tls : net;
+  if (scheme === "wss") {
+    connectOpts.servername = host;
+    connectOpts.rejectUnauthorized = verifyUpstream;
+    const caList = caListFor(`${host}:${port}`);
+    if (caList) connectOpts.ca = caList;
+  }
+  const upstream = transport.connect(connectOpts, () => {
+    const handshake = `GET ${reqPath} HTTP/1.1\r\n${wsHandshakeHeaders(req.headers)}\r\n\r\n`;
+    upstream.write(handshake);
+    if (head && head.length) upstream.write(head);
+    const sniffUp = makeWsSniffer(entry, "up");
+    const sniffDown = makeWsSniffer(entry, "down");
+    clientSocket.on("data", (chunk) => sniffUp(chunk));
+    upstream.on("data", (chunk) => sniffDown(chunk));
+    clientSocket.pipe(upstream);
+    upstream.pipe(clientSocket);
+  });
+  const teardown = () => {
+    entry.durationMs = Date.now() - entry.ts;
+    clientSocket.destroy();
+    upstream.destroy();
+  };
+  upstream.on("error", () => {
+    entry.error = "WebSocket upstream connection failed";
+    entry.ok = false;
+    teardown();
+  });
+  upstream.on("close", teardown);
+  clientSocket.on("close", teardown);
 }
 
 // ---------- shared forward + capture (used by HTTP and decrypted-HTTPS legs) ----------
@@ -577,6 +1039,438 @@ function forwardCapture(opts) {
   clientReq.on("error", () => proxyReq && proxyReq.destroy());
 }
 
+// ---------- buffered forward (used only when a breakpoint matches) ----------
+//
+// Unlike the streaming path above, this fully buffers the request and response so they can be
+// paused and edited. Same TLS-verify + AIA-repair guarantees. Because the whole body is held in
+// memory, the AIA retry can safely resend even when there IS a request body.
+function sendUpstreamBuffered({ scheme, host, port, method, path: reqPath, headers, bodyBuf }) {
+  return new Promise((resolve) => {
+    const transport = scheme === "https" ? https : http;
+    const key = `${host}:${port}`;
+    let retried = false;
+    let settled = false;
+    const finish = (v) => {
+      if (!settled) {
+        settled = true;
+        resolve(v);
+      }
+    };
+    const build = () => {
+      const o = { host, port, method, path: reqPath || "/", headers };
+      if (scheme === "https") {
+        o.servername = host;
+        o.rejectUnauthorized = verifyUpstream;
+        const caList = caListFor(key);
+        if (caList) o.ca = caList;
+      }
+      return o;
+    };
+    const go = () => {
+      let req;
+      const onErr = (err) => {
+        if (scheme === "https" && verifyUpstream && !retried && !aiaCache.has(key) && TLS_VERIFY_CODES.has(err.code)) {
+          retried = true;
+          resolveAia(host, port)
+            .then(() => (caListFor(key) ? go() : finish({ error: upstreamErrorMessage(err) })))
+            .catch(() => finish({ error: upstreamErrorMessage(err) }));
+          return;
+        }
+        finish({ error: upstreamErrorMessage(err) });
+      };
+      try {
+        req = transport.request(build(), (res) => {
+          const acc = newAcc();
+          res.on("data", (chunk) => appendBounded(acc, chunk));
+          res.on("end", () => {
+            const buf = Buffer.concat(acc.chunks);
+            finish({
+              status: res.statusCode || 0,
+              headers: filterHeaders(res.headers),
+              body: decodeBody(buf, res.headers["content-encoding"]),
+              resBytes: acc.length,
+              truncated: acc.truncated
+            });
+          });
+          res.on("error", onErr);
+        });
+      } catch (err) {
+        onErr(err);
+        return;
+      }
+      req.on("error", onErr);
+      req.setTimeout(REPLAY_TIMEOUT_MS, () => req.destroy(new Error("Upstream timed out")));
+      if (bodyBuf) req.write(bodyBuf);
+      req.end();
+    };
+    go();
+  });
+}
+
+function pathOf(url) {
+  try {
+    const u = new URL(url);
+    return `${u.pathname}${u.search}` || "/";
+  } catch {
+    return "/";
+  }
+}
+
+function recordBuffered(e) {
+  counters.http++;
+  if (e.decrypted) counters.decrypted++;
+  counters.bytesIn += e.resBytes || 0;
+  counters.bytesOut += e.reqBytes || 0;
+  const status = e.status || 0;
+  pushEntry({
+    id: `bk_${seq + 1}_${e.startedAt}`,
+    ts: e.startedAt,
+    tunnel: false,
+    decrypted: Boolean(e.decrypted),
+    // recordBuffered is shared by breakpoints (forwardCaptureBuffered) and Chaos Mode (forwardChaos)
+    // — the only two callers. Breakpoints never set e.breakpointed, so it defaults true for them;
+    // Chaos explicitly passes breakpointed:false so a chaos-only entry isn't mislabeled.
+    breakpointed: e.breakpointed !== false,
+    chaos: e.chaos || null,
+    method: e.method,
+    scheme: e.scheme,
+    host: e.displayHost,
+    path: pathOf(e.url),
+    url: e.url,
+    status,
+    ok: !e.error && status >= 100 && status < 400,
+    error: e.error || undefined,
+    durationMs: Date.now() - e.startedAt,
+    mime: (e.resHeaders?.["content-type"] || "").split(";")[0] || "",
+    reqHeaders: e.reqHeaders || {},
+    resHeaders: e.resHeaders || {},
+    reqBody: (e.reqBody || "").slice(0, bodyCap),
+    resBody: (e.resBody || "").slice(0, bodyCap),
+    reqTruncated: Boolean(e.reqTruncated),
+    resTruncated: Boolean(e.resTruncated),
+    reqBytes: e.reqBytes || 0,
+    resBytes: e.resBytes || 0
+  });
+}
+
+async function forwardCaptureBuffered(opts) {
+  const { clientReq, clientRes, scheme: scheme0, displayHost, url: url0, decrypted } = opts;
+  const startedAt = Date.now();
+
+  // 1. Buffer the whole request body (bounded).
+  const reqAcc = newAcc();
+  await new Promise((res) => {
+    clientReq.on("data", (chunk) => appendBounded(reqAcc, chunk));
+    clientReq.on("end", res);
+    clientReq.on("error", res);
+  });
+
+  let method = clientReq.method;
+  let url = url0;
+  let reqHeaders = filterHeaders(clientReq.headers);
+  let reqBody = decodeBody(Buffer.concat(reqAcc.chunks), clientReq.headers["content-encoding"]);
+  const reqTruncated = reqAcc.truncated;
+
+  // 2. Request-stage breakpoint.
+  if (matchBreakpoint("request", { method, url, host: displayHost })) {
+    const d = await awaitDecision({ stage: "request", method, url, host: displayHost, reqHeaders, reqBody, decrypted: Boolean(decrypted) });
+    if (d.action === "abort") {
+      const status = Number.isInteger(d.status) ? d.status : 502;
+      if (!clientRes.headersSent) clientRes.writeHead(status, { "content-type": "text/plain" });
+      clientRes.end(d.resBody != null ? String(d.resBody) : "Beacon: request aborted at breakpoint.");
+      recordBuffered({ startedAt, method, url, scheme: scheme0, displayHost, reqHeaders, reqBody, reqBytes: reqAcc.length, reqTruncated, decrypted, status, error: "Aborted at breakpoint" });
+      return;
+    }
+    if (d.method) method = String(d.method).toUpperCase();
+    if (typeof d.url === "string" && d.url) url = d.url;
+    if (d.reqHeaders && typeof d.reqHeaders === "object") {
+      const sane = sanitizeReplayHeaders(d.reqHeaders, null);
+      if (sane) reqHeaders = sane;
+    }
+    if (typeof d.reqBody === "string") reqBody = d.reqBody;
+  }
+
+  // Resolve the (possibly edited) target.
+  let target;
+  try {
+    target = new URL(url);
+  } catch {
+    try {
+      target = new URL(url0);
+    } catch {
+      if (!clientRes.headersSent) clientRes.writeHead(400, { "content-type": "text/plain" });
+      clientRes.end("Beacon: malformed URL after edit.");
+      return;
+    }
+  }
+  if (target.protocol !== "http:" && target.protocol !== "https:") {
+    if (!clientRes.headersSent) clientRes.writeHead(400, { "content-type": "text/plain" });
+    clientRes.end("Beacon: only http(s) can be forwarded.");
+    return;
+  }
+  const scheme = target.protocol === "https:" ? "https" : "http";
+  const host = target.hostname;
+  const port = Number(target.port) || (scheme === "https" ? 443 : 80);
+  // The body may have changed; drop content-length so Node recomputes it and there's no mismatch.
+  for (const k of Object.keys(reqHeaders)) if (k.toLowerCase() === "content-length") delete reqHeaders[k];
+  const bodyBuf = reqBody ? Buffer.from(reqBody, "utf8") : null;
+
+  // 3. Forward upstream and buffer the response.
+  const up = await sendUpstreamBuffered({ scheme, host, port, method, path: `${target.pathname}${target.search}` || "/", headers: reqHeaders, bodyBuf });
+  if (up.error) {
+    if (!clientRes.headersSent) clientRes.writeHead(502, { "content-type": "text/plain" });
+    clientRes.end(`Beacon: upstream error — ${up.error}`);
+    recordBuffered({ startedAt, method, url: target.toString(), scheme, displayHost: target.host, reqHeaders, reqBody, reqBytes: bodyBuf ? bodyBuf.length : 0, reqTruncated, decrypted, status: 0, error: up.error });
+    return;
+  }
+
+  let status = up.status;
+  let resHeaders = up.headers;
+  let resBody = up.body;
+  let resTruncated = up.truncated;
+
+  // 4. Response-stage breakpoint.
+  if (matchBreakpoint("response", { method, url: target.toString(), host: target.host })) {
+    const d = await awaitDecision({ stage: "response", method, url: target.toString(), host: target.host, status, resHeaders, resBody, decrypted: Boolean(decrypted) });
+    if (d.action === "abort") {
+      if (!clientRes.headersSent) clientRes.writeHead(502, { "content-type": "text/plain" });
+      clientRes.end("Beacon: response aborted at breakpoint.");
+      recordBuffered({ startedAt, method, url: target.toString(), scheme, displayHost: target.host, reqHeaders, reqBody, reqBytes: bodyBuf ? bodyBuf.length : 0, reqTruncated, decrypted, status: 0, error: "Response aborted at breakpoint", resHeaders, resBody });
+      return;
+    }
+    if (Number.isInteger(d.status)) status = d.status;
+    if (d.resHeaders && typeof d.resHeaders === "object") resHeaders = filterHeaders(d.resHeaders);
+    if (typeof d.resBody === "string") {
+      resBody = d.resBody;
+      resTruncated = false;
+    }
+  }
+
+  // 5. Write back to the client. We send the decoded (and possibly edited) body, so the
+  //    content-encoding/length from upstream no longer apply — strip them and let Node set length.
+  //    Header values are filtered for CR/LF so a hand-edited header can't split the response, and
+  //    the whole write is guarded so a malformed edit can never leave the client socket hanging.
+  const outHeaders = {};
+  for (const [k, v] of Object.entries(resHeaders || {})) {
+    const lk = k.toLowerCase();
+    if (lk === "content-encoding" || lk === "content-length") continue;
+    if (/[\r\n]/.test(k) || /[\r\n]/.test(String(v))) continue; // drop injection-bearing headers
+    outHeaders[k] = v;
+  }
+  const outBuf = resBody ? Buffer.from(resBody, "utf8") : Buffer.alloc(0);
+  try {
+    if (!clientRes.headersSent) clientRes.writeHead(status || 502, outHeaders);
+    clientRes.end(outBuf);
+  } catch {
+    // Malformed status/header from an edit — fail closed rather than hang the client socket.
+    try {
+      clientRes.destroy();
+    } catch {
+      /* already gone */
+    }
+  }
+
+  recordBuffered({
+    startedAt,
+    method,
+    url: target.toString(),
+    scheme,
+    displayHost: target.host,
+    reqHeaders,
+    reqBody,
+    reqBytes: bodyBuf ? bodyBuf.length : 0,
+    reqTruncated,
+    decrypted,
+    status,
+    resHeaders,
+    resBody,
+    resBytes: outBuf.length,
+    resTruncated
+  });
+}
+
+// ---------- Chaos Mode forwarding (used only when a chaos rule matches) ----------
+//
+// A sibling to forwardCaptureBuffered rather than a modification of it: that function already
+// interleaves two human breakpoint pauses with the forward logic, and Chaos's error/drop actions
+// need to skip the upstream call entirely — tangling that into code that also serves the working
+// breakpoint feature would raise regression risk for no benefit. This reuses the same primitives
+// (newAcc/appendBounded/filterHeaders/decodeBody/sendUpstreamBuffered/recordBuffered) instead.
+async function forwardChaos(opts) {
+  const { clientReq, clientRes, scheme, displayHost, url, decrypted, rule } = opts;
+  const startedAt = Date.now();
+  const action = rule.action;
+  const chaosNote = { ruleId: rule.id, action: action.type };
+
+  // Buffer the whole request body first (bounded) — needed for capture/logging regardless of which
+  // action fires, and (for keep-alive correctness) the client's request must be fully drained before
+  // we respond, exactly like forwardCaptureBuffered's own first step.
+  const reqAcc = newAcc();
+  await new Promise((res) => {
+    clientReq.on("data", (chunk) => appendBounded(reqAcc, chunk));
+    clientReq.on("end", res);
+    clientReq.on("error", res);
+  });
+  const method = clientReq.method;
+  const reqHeaders = filterHeaders(clientReq.headers);
+  const reqBody = decodeBody(Buffer.concat(reqAcc.chunks), clientReq.headers["content-encoding"]);
+  const reqTruncated = reqAcc.truncated;
+
+  // `drop`: never contact the real upstream — reset the connection immediately, no response ever
+  // sent. Simulates the client-observed effect of a dropped connection.
+  if (action.type === "drop") {
+    try {
+      clientReq.socket.destroy();
+    } catch {
+      /* already gone */
+    }
+    recordBuffered({
+      startedAt,
+      method,
+      url,
+      scheme,
+      displayHost,
+      reqHeaders,
+      reqBody,
+      reqBytes: reqAcc.length,
+      reqTruncated,
+      decrypted,
+      status: 0,
+      error: "Dropped by Chaos Mode",
+      breakpointed: false,
+      chaos: chaosNote
+    });
+    return;
+  }
+
+  // `error`: never contact the real upstream either — a side-effecting POST/PUT genuinely will not
+  // reach the real backend when this fires (documented, intended: cheaper than calling upstream and
+  // discarding the result, and correctly simulates "the service is down/erroring").
+  if (action.type === "error") {
+    const body = action.body || JSON.stringify({ error: "Injected by Chaos Mode", status: action.status });
+    const outBuf = Buffer.from(body, "utf8");
+    try {
+      if (!clientRes.headersSent) clientRes.writeHead(action.status, { "content-type": "application/json" });
+      clientRes.end(outBuf);
+    } catch {
+      try {
+        clientRes.destroy();
+      } catch {
+        /* already gone */
+      }
+    }
+    recordBuffered({
+      startedAt,
+      method,
+      url,
+      scheme,
+      displayHost,
+      reqHeaders,
+      reqBody,
+      reqBytes: reqAcc.length,
+      reqTruncated,
+      decrypted,
+      status: action.status,
+      resHeaders: { "content-type": "application/json" },
+      resBody: body,
+      resBytes: outBuf.length,
+      breakpointed: false,
+      chaos: chaosNote
+    });
+    return;
+  }
+
+  // `latency` / `corrupt`: the real response is fetched for real, then delayed or mutated.
+  let target;
+  try {
+    target = new URL(url);
+  } catch {
+    if (!clientRes.headersSent) clientRes.writeHead(502, { "content-type": "text/plain" });
+    clientRes.end("Beacon: malformed URL.");
+    return;
+  }
+  const host = target.hostname;
+  const port = Number(target.port) || (scheme === "https" ? 443 : 80);
+  const upHeaders = { ...reqHeaders };
+  for (const k of Object.keys(upHeaders)) if (k.toLowerCase() === "content-length") delete upHeaders[k];
+  const bodyBuf = reqBody ? Buffer.from(reqBody, "utf8") : null;
+
+  const up = await sendUpstreamBuffered({ scheme, host, port, method, path: `${target.pathname}${target.search}` || "/", headers: upHeaders, bodyBuf });
+  if (up.error) {
+    if (!clientRes.headersSent) clientRes.writeHead(502, { "content-type": "text/plain" });
+    clientRes.end(`Beacon: upstream error — ${up.error}`);
+    recordBuffered({
+      startedAt,
+      method,
+      url,
+      scheme,
+      displayHost,
+      reqHeaders,
+      reqBody,
+      reqBytes: bodyBuf ? bodyBuf.length : 0,
+      reqTruncated,
+      decrypted,
+      status: 0,
+      error: up.error,
+      breakpointed: false,
+      chaos: chaosNote
+    });
+    return;
+  }
+
+  let status = up.status;
+  let resHeaders = up.headers;
+  let resBody = up.body;
+  let resTruncated = up.truncated;
+
+  if (action.type === "latency") {
+    const delay = jitteredDelay(action.delayMs, action.jitterMs);
+    if (delay > 0) await sleep(delay);
+  } else {
+    // corrupt: mutate the decoded body. NOTE — sendUpstreamBuffered already decompressed gzip/br/
+    // deflate before we ever saw the bytes, so this operates on plain decoded content (a truncated/
+    // garbled JSON or HTML body), not raw compressed bytes. That's a deliberate, documented choice
+    // consistent with the rest of the buffered pipeline, not a bug to "fix" later.
+    let buf = Buffer.from(resBody, "utf8");
+    buf = action.mode === "flip" ? flipBytes(buf, action.percent) : truncateBody(buf, action.bytes);
+    resBody = buf.toString("utf8");
+    resTruncated = false;
+  }
+
+  const outHeaders = stripContentHeaders(resHeaders);
+  const outBuf = resBody ? Buffer.from(resBody, "utf8") : Buffer.alloc(0);
+  try {
+    if (!clientRes.headersSent) clientRes.writeHead(status || 502, outHeaders);
+    clientRes.end(outBuf);
+  } catch {
+    try {
+      clientRes.destroy();
+    } catch {
+      /* already gone */
+    }
+  }
+
+  recordBuffered({
+    startedAt,
+    method,
+    url,
+    scheme,
+    displayHost,
+    reqHeaders,
+    reqBody,
+    reqBytes: bodyBuf ? bodyBuf.length : 0,
+    reqTruncated,
+    decrypted,
+    status,
+    resHeaders: outHeaders,
+    resBody,
+    resBytes: outBuf.length,
+    resTruncated,
+    breakpointed: false,
+    chaos: chaosNote
+  });
+}
+
 // Landing page shown when someone opens the proxy port directly in a browser (an origin-form
 // request, not a proxied one) — turns the cryptic 400 into a helpful explanation.
 function landingPage(port) {
@@ -625,6 +1519,23 @@ function landingPage(port) {
 // absolute form means a browser opened the proxy port directly — show the landing page.
 function onRequest(clientReq, clientRes) {
   if (!/^https?:\/\//i.test(clientReq.url || "")) {
+    // Cert-download endpoint (mitm.it-style): a device pointed at the proxy can fetch the public CA
+    // here to trust it. Only the PUBLIC certificate is ever served — never the private key.
+    const reqPath = (clientReq.url || "/").split("?")[0];
+    if (reqPath === "/cert" || reqPath === "/beacon-ca.pem" || reqPath === "/beacon-ca.crt") {
+      if (!ca.exists()) {
+        clientRes.writeHead(404, { "content-type": "text/plain" });
+        clientRes.end("Beacon: no certificate has been generated yet (enable Decrypt HTTPS first).");
+        return;
+      }
+      clientRes.writeHead(200, {
+        "content-type": "application/x-x509-ca-cert",
+        "content-disposition": 'attachment; filename="orbittest-beacon-ca.crt"',
+        "cache-control": "no-store"
+      });
+      clientRes.end(ca.getCertPem());
+      return;
+    }
     clientRes.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     clientRes.end(landingPage(state.port));
     return;
@@ -642,6 +1553,17 @@ function onRequest(clientReq, clientRes) {
     clientRes.end("Beacon: only http:// is proxied on this path.");
     return;
   }
+  const url = target.toString();
+  const bp = { method: clientReq.method, url, host: target.host };
+  if (matchBreakpoint("request", bp) || matchBreakpoint("response", bp)) {
+    void forwardCaptureBuffered({ clientReq, clientRes, scheme: "http", displayHost: target.host, url, decrypted: false });
+    return;
+  }
+  const chaosRule = rollChaos(bp);
+  if (chaosRule) {
+    void forwardChaos({ clientReq, clientRes, scheme: "http", displayHost: target.host, url, decrypted: false, rule: chaosRule });
+    return;
+  }
   forwardCapture({
     clientReq,
     clientRes,
@@ -651,7 +1573,7 @@ function onRequest(clientReq, clientRes) {
     port: target.port || 80,
     displayHost: target.host,
     reqPath: `${target.pathname}${target.search}`,
-    url: target.toString()
+    url
   });
 }
 
@@ -663,6 +1585,17 @@ function onDecryptedRequest(clientReq, clientRes) {
   const colon = hostHeader.lastIndexOf(":");
   const port = colon > 0 ? parseInt(hostHeader.slice(colon + 1), 10) || 443 : 443;
   const host = sni || (colon > 0 ? hostHeader.slice(0, colon) : hostHeader);
+  const url = `https://${hostHeader || host}${clientReq.url}`;
+  const bp = { method: clientReq.method, url, host: hostHeader || host };
+  if (matchBreakpoint("request", bp) || matchBreakpoint("response", bp)) {
+    void forwardCaptureBuffered({ clientReq, clientRes, scheme: "https", displayHost: hostHeader || host, url, decrypted: true });
+    return;
+  }
+  const chaosRule = rollChaos(bp);
+  if (chaosRule) {
+    void forwardChaos({ clientReq, clientRes, scheme: "https", displayHost: hostHeader || host, url, decrypted: true, rule: chaosRule });
+    return;
+  }
   forwardCapture({
     clientReq,
     clientRes,
@@ -672,7 +1605,7 @@ function onDecryptedRequest(clientReq, clientRes) {
     port,
     displayHost: hostHeader || host,
     reqPath: clientReq.url,
-    url: `https://${hostHeader || host}${clientReq.url}`,
+    url,
     decrypted: true
   });
 }
@@ -800,6 +1733,7 @@ function startFakeServer() {
       },
       onDecryptedRequest
     );
+    srv.on("upgrade", onUpgrade); // wss:// handshakes (decrypted leg)
     srv.on("clientError", (_err, socket) => {
       try {
         socket.destroy();
@@ -839,6 +1773,17 @@ function getState() {
     verifyUpstream,
     decryptHosts: [...decryptHosts],
     bodyCap,
+    lan: lanEnabled,
+    lanAddress: lanEnabled && state.running ? lanAddress() : null,
+    breakpoints: {
+      enabled: breakpointsEnabled,
+      rules: breakpointRules.map((r) => ({ ...r })),
+      pending: pendingBreaks.size
+    },
+    chaos: {
+      enabled: chaosEnabled,
+      rules: chaosRules.map((r) => ({ ...r }))
+    },
     captured: entries.length,
     counters: { ...counters },
     lifetime: {
@@ -906,6 +1851,266 @@ function toHar() {
   return { log: { version: "1.2", creator: { name: "Orbittest Beacon", version: "1.0" }, entries: harEntries } };
 }
 
+// ---------- session persistence (save / reopen / diff) ----------
+//
+// Captured traffic is in-memory only by default. Saving is an EXPLICIT action and redacts detected
+// secrets by default (Authorization/Cookie/API-key headers are dropped; bodies/URLs run through the
+// same masker as Secret Guard), so a shared session file doesn't leak credentials. The user can opt
+// to include secrets for their own private archive.
+const SENSITIVE_HEADERS = new Set(["authorization", "cookie", "set-cookie", "proxy-authorization", "x-api-key", "api-key", "apikey"]);
+
+function redactHeaders(headers) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    out[k] = SENSITIVE_HEADERS.has(k.toLowerCase()) ? "<redacted>" : maskSecrets(String(v));
+  }
+  return out;
+}
+
+// Body redaction: the shared masker (Bearer/JWT/form-style) PLUS JSON-style secret fields like
+// "password": "…" / "token": "…", which the form-oriented masker doesn't catch.
+function maskBody(text) {
+  return maskSecrets(String(text || "")).replace(
+    /("(?:password|passwd|secret|token|access[_-]?token|refresh[_-]?token|api[_-]?key|client[_-]?secret)"\s*:\s*)"(?:[^"\\]|\\.)*"/gi,
+    '$1"<redacted>"'
+  );
+}
+
+function exportSession(redact = true) {
+  const list = entries.map((e) => ({
+    id: e.id,
+    ts: e.ts,
+    method: e.method,
+    scheme: e.scheme,
+    host: e.host,
+    path: e.path,
+    url: redact ? maskSecrets(e.url) : e.url,
+    status: e.status,
+    ok: e.ok,
+    tunnel: Boolean(e.tunnel),
+    ws: Boolean(e.ws),
+    decrypted: Boolean(e.decrypted),
+    durationMs: e.durationMs,
+    mime: e.mime,
+    reqBytes: e.reqBytes,
+    resBytes: e.resBytes,
+    error: e.error || null,
+    reqHeaders: redact ? redactHeaders(e.reqHeaders) : e.reqHeaders || {},
+    resHeaders: redact ? redactHeaders(e.resHeaders) : e.resHeaders || {},
+    reqBody: redact ? maskBody(e.reqBody) : e.reqBody || "",
+    resBody: redact ? maskBody(e.resBody) : e.resBody || "",
+    note: e.note || undefined,
+    messages: e.ws ? e.messages : undefined
+  }));
+  return { orbittestBeaconSession: 1, savedAt: new Date().toISOString(), redacted: Boolean(redact), count: list.length, entries: list };
+}
+
+// Load a saved session into the buffer for viewing/diffing (replaces the current buffer). Refuses
+// to clobber a live capture so an open session can't silently drop in-flight traffic.
+function loadSession(session) {
+  if (state.running) return { ok: false, error: "Stop capture before opening a saved session." };
+  const incoming = Array.isArray(session?.entries) ? session.entries : null;
+  if (!incoming) return { ok: false, error: "Not a valid Beacon session file." };
+  entries = [];
+  seq = 0;
+  lifetime = freshLifetime();
+  for (const e of incoming.slice(0, ENTRY_CAP)) {
+    pushEntry({
+      ...e,
+      ts: e.ts || Date.now(),
+      reqHeaders: e.reqHeaders || {},
+      resHeaders: e.resHeaders || {},
+      reqBody: e.reqBody || "",
+      resBody: e.resBody || "",
+      reqTruncated: false,
+      resTruncated: false,
+      replayed: false,
+      breakpointed: false,
+      messages: e.ws ? e.messages || [] : undefined,
+      note: e.note
+    });
+  }
+  return { ok: true, count: entries.length };
+}
+
+// ---------- Edit & Resend (replay) ----------
+//
+// Take a request the user composed (typically by editing a captured exchange) and send it again
+// through the same forward-and-capture path, recording the result as a new entry flagged
+// `replayed: true`. This is the "Compose / Repeat / Edit & Resend" workflow from Charles/Proxyman.
+//
+// Security: this issues an outbound request from the main process, so it is treated with the same
+// care as the proxy itself —
+//   1. Only http(s) URLs are allowed (no file:, data:, etc.).
+//   2. Hop-by-hop headers are stripped, and any header carrying CR/LF/NUL is rejected outright so a
+//      crafted value can't smuggle a second request or split the header block.
+//   3. Upstream TLS is verified exactly as the proxy does (respects verifyUpstream + AIA repair).
+//   4. The recorded request/response bodies are bounded by the same bodyCap.
+// The renderer can already send arbitrary requests via the core API client, so replay adds no new
+// capability class — it just routes through Beacon so the result lands in the capture timeline.
+const REPLAY_TIMEOUT_MS = 30000;
+
+function sanitizeReplayHeaders(raw, fallbackHost) {
+  const headers = {};
+  for (const [k, v] of Object.entries(raw || {})) {
+    if (isHopByHop(k)) continue;
+    const name = String(k);
+    const value = String(v == null ? "" : v);
+    // Reject control characters that could split or smuggle headers (request-splitting guard).
+    if (/[\r\n\0]/.test(name) || /[\r\n\0]/.test(value)) return null;
+    if (!name.trim()) continue;
+    headers[name] = value;
+  }
+  if (fallbackHost && !Object.keys(headers).some((h) => h.toLowerCase() === "host")) {
+    headers.Host = fallbackHost;
+  }
+  return headers;
+}
+
+function replay(opts) {
+  return new Promise((resolve) => {
+    const method = String(opts?.method || "GET").toUpperCase().trim() || "GET";
+    if (!/^[A-Z]+$/.test(method)) {
+      resolve({ ok: false, error: "Invalid HTTP method." });
+      return;
+    }
+    let target;
+    try {
+      target = new URL(String(opts?.url || ""));
+    } catch {
+      resolve({ ok: false, error: "Invalid URL — cannot replay." });
+      return;
+    }
+    if (target.protocol !== "http:" && target.protocol !== "https:") {
+      resolve({ ok: false, error: "Only http:// and https:// URLs can be replayed." });
+      return;
+    }
+    const scheme = target.protocol === "https:" ? "https" : "http";
+    const transport = scheme === "https" ? https : http;
+    const host = target.hostname;
+    const port = Number(target.port) || (scheme === "https" ? 443 : 80);
+    const reqPath = `${target.pathname}${target.search}` || "/";
+    const key = `${host}:${port}`;
+
+    const headers = sanitizeReplayHeaders(opts?.headers, target.host);
+    if (!headers) {
+      resolve({ ok: false, error: "A header contains illegal characters (CR, LF, or NUL)." });
+      return;
+    }
+
+    const hasBody = opts?.body != null && opts.body !== "" && method !== "GET" && method !== "HEAD";
+    const bodyText = hasBody ? String(opts.body) : "";
+    const bodyBuf = hasBody ? Buffer.from(bodyText, "utf8") : null;
+    const startedAt = Date.now();
+    let retried = false;
+    let settled = false;
+    const finish = (val) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+
+    const buildOptions = () => {
+      const o = { host, port, method, path: reqPath, headers };
+      if (scheme === "https") {
+        o.servername = host;
+        o.rejectUnauthorized = verifyUpstream;
+        const caList = caListFor(key);
+        if (caList) o.ca = caList;
+      }
+      return o;
+    };
+
+    const record = (extra) => {
+      const status = extra.status || 0;
+      const id = `br_${seq + 1}_${startedAt}`;
+      pushEntry({
+        id,
+        ts: startedAt,
+        tunnel: false,
+        decrypted: scheme === "https",
+        replayed: true,
+        method,
+        scheme,
+        host: target.host,
+        path: reqPath,
+        url: target.toString(),
+        status,
+        ok: !extra.error && status >= 100 && status < 400,
+        error: extra.error || undefined,
+        durationMs: Date.now() - startedAt,
+        mime: extra.mime || "",
+        reqHeaders: headers,
+        resHeaders: extra.resHeaders || {},
+        reqBody: bodyText.slice(0, bodyCap),
+        resBody: extra.resBody || "",
+        reqTruncated: bodyText.length > bodyCap,
+        resTruncated: extra.resTruncated || false,
+        reqBytes: bodyBuf ? bodyBuf.length : 0,
+        resBytes: extra.resBytes || 0
+      });
+      return id;
+    };
+
+    const send = () => {
+      let proxyReq;
+      const onError = (err) => {
+        // Same incomplete-chain repair the proxy does. Safe to replay here because the whole body
+        // is buffered (not a one-shot stream), so re-sending after fetching the intermediate is fine.
+        if (scheme === "https" && verifyUpstream && !retried && !aiaCache.has(key) && TLS_VERIFY_CODES.has(err.code)) {
+          retried = true;
+          resolveAia(host, port)
+            .then(() => {
+              if (caListFor(key)) {
+                send();
+              } else {
+                const message = upstreamErrorMessage(err);
+                finish({ ok: false, id: record({ error: message }), error: message });
+              }
+            })
+            .catch(() => {
+              const message = upstreamErrorMessage(err);
+              finish({ ok: false, id: record({ error: message }), error: message });
+            });
+          return;
+        }
+        const message = upstreamErrorMessage(err);
+        finish({ ok: false, id: record({ error: message }), error: message });
+      };
+      try {
+        proxyReq = transport.request(buildOptions(), (proxyRes) => {
+          const resAcc = newAcc();
+          proxyRes.on("data", (chunk) => appendBounded(resAcc, chunk));
+          proxyRes.on("end", () => {
+            counters.http++;
+            counters.bytesIn += resAcc.length;
+            counters.bytesOut += bodyBuf ? bodyBuf.length : 0;
+            const id = record({
+              status: proxyRes.statusCode || 0,
+              mime: (proxyRes.headers["content-type"] || "").split(";")[0] || "",
+              resHeaders: filterHeaders(proxyRes.headers),
+              resBody: decodeBody(Buffer.concat(resAcc.chunks), proxyRes.headers["content-encoding"]),
+              resTruncated: resAcc.truncated,
+              resBytes: resAcc.length
+            });
+            finish({ ok: true, id, status: proxyRes.statusCode || 0 });
+          });
+          proxyRes.on("error", onError);
+        });
+      } catch (err) {
+        // http.request throws synchronously on a malformed header name/value — treat as a failure.
+        onError(err);
+        return;
+      }
+      proxyReq.on("error", onError);
+      proxyReq.setTimeout(REPLAY_TIMEOUT_MS, () => proxyReq.destroy(new Error("Replay timed out")));
+      if (bodyBuf) proxyReq.write(bodyBuf);
+      proxyReq.end();
+    };
+    send();
+  });
+}
+
 /** Incremental list: rows with seq > sinceSeq (newest last), plus current state. */
 function list(sinceSeq = 0) {
   const rows = [];
@@ -926,7 +2131,8 @@ function detail(id) {
     reqTruncated: entry.reqTruncated,
     resTruncated: entry.resTruncated,
     reqBytes: entry.reqBytes,
-    note: entry.note || null
+    note: entry.note || null,
+    messages: entry.ws ? entry.messages.slice(-WS_MSG_CAP) : undefined
   };
 }
 
@@ -955,6 +2161,7 @@ async function start(options) {
   if (typeof options?.verifyUpstream === "boolean") verifyUpstream = options.verifyUpstream;
   if (options?.bodyCap != null) setBodyCap(options.bodyCap);
   if (options?.decryptHosts != null) setDecryptHosts(options.decryptHosts);
+  lanEnabled = Boolean(options?.lan); // opt-in device capture; defaults off every start
   if (server) {
     // Already running — allow toggling decryption without a restart.
     await setDecrypt(Boolean(options?.decrypt));
@@ -978,6 +2185,7 @@ async function start(options) {
   return new Promise((resolve) => {
     server = http.createServer(onRequest);
     server.on("connect", onConnect);
+    server.on("upgrade", onUpgrade); // plain ws:// handshakes
     server.on("clientError", (_err, socket) => {
       try {
         socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
@@ -992,8 +2200,10 @@ async function start(options) {
       state = { running: false, port: null, error: err.message, decrypt: false };
       resolve(getState());
     });
-    // SECURITY: bind to loopback ONLY — never expose the proxy to the network.
-    server.listen(0, "127.0.0.1", () => {
+    // SECURITY: loopback by default. Bind to all interfaces ONLY when device capture is explicitly
+    // opted in (lanEnabled) — that's the single, user-gated exception, reverted to loopback on stop.
+    const bindHost = lanEnabled ? "0.0.0.0" : "127.0.0.1";
+    server.listen(0, bindHost, () => {
       counters = { http: 0, tunnels: 0, decrypted: 0, bytesIn: 0, bytesOut: 0, startedAt: Date.now() };
       lifetime = freshLifetime();
       state = { running: true, port: server.address().port, error: null, decrypt: decryptEnabled };
@@ -1022,8 +2232,10 @@ function setVerifyUpstream(on) {
 }
 
 async function stop() {
+  flushPending("abort"); // release any paused exchanges so no client socket lingers
   await stopFakeServer();
   decryptEnabled = false;
+  lanEnabled = false; // always revert to loopback-only when capture stops
   return new Promise((resolve) => {
     if (!server) {
       state = { running: false, port: null, error: null, decrypt: false };
@@ -1050,7 +2262,28 @@ module.exports = {
   detail,
   clear,
   toHar,
+  exportSession,
+  loadSession,
+  replay,
+  setEmitter,
+  setBreakpointsEnabled,
+  setBreakpointRules,
+  resolveBreakpoint,
+  pendingList,
+  setChaosEnabled,
+  setChaosRules,
   // exported for unit tests
+  matchBreakpoint,
+  normalizeRule,
+  ruleMatches,
+  matchChaosRule,
+  normalizeChaosRule,
+  normalizeChaosAction,
+  rollChaos,
+  truncateBody,
+  flipBytes,
+  jitteredDelay,
+  stripContentHeaders,
   isHopByHop,
   filterHeaders,
   appendBounded,
@@ -1063,6 +2296,9 @@ module.exports = {
   requestHasBody,
   hostMatchesPattern,
   shouldDecryptHost,
+  sanitizeReplayHeaders,
+  parseWsFrames,
+  wsHandshakeHeaders,
   BODY_CAP: DEFAULT_BODY_CAP,
   ENTRY_CAP
 };
